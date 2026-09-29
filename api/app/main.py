@@ -441,6 +441,16 @@ async def stats_overview(
     }, 120)
 
 
+@app.get("/api/geo/freguesias-shapes")
+async def freguesias_shapes(distrito: Annotated[str, Query(pattern=DISTRITO_RE)]):
+    """Limites das freguesias de um distrito, simplificados (~50 m) para o mapa do distrito."""
+    rows = await fetch(
+        """SELECT dicofre AS code, name, concelho,
+                  ST_AsGeoJSON(ST_SimplifyPreserveTopology(geom, 0.0005), 5)::json AS geometry
+           FROM freguesias WHERE distrito_code = %s ORDER BY dicofre""", (distrito,))
+    return cached(rows, 86400)
+
+
 @app.get("/api/geo/shapes")
 async def shapes():
     rows = await fetch(

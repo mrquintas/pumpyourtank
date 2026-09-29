@@ -1494,11 +1494,10 @@
     const bigPrice = compact && cur ? `<div class="sc-price"><span class="big ${cur.national_avg != null && +cur.price <= +cur.national_avg ? "p-cheap" : "p-dear"}">${fmtPrice(cur.price, cur.unit)}</span>
       <span class="lbl">${esc(cur.fuel)} · ${esc(fmtDate(cur.price_date))}</span></div>` : "";
     return `
-      <h2>${esc(s.name)}</h2>
+      <h2><a class="gmlink" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${+s.lat},${+s.lon}"
+        title="Como chegar (Google Maps)"><svg class="gmico" aria-hidden="true"><use href="#i-gmaps"/></svg><span>${esc(s.name)}</span></a></h2>
       <div class="sub">${esc(s.brand || "")}${s.station_type ? " · " + esc(s.station_type) : ""}</div>
-      <div class="sub addrline"><span>${esc(addr)}</span>
-        <a class="navbtn" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${+s.lat},${+s.lon}"
-           title="Como chegar (Google Maps)" aria-label="Como chegar (Google Maps)"><svg class="i"><use href="#i-nav"/></svg></a></div>
+      <div class="sub">${esc(addr)}</div>
       <div class="sub">${esc(area)}${d.sentido ? " · Sentido: " + esc(d.sentido) : ""}</div>
       ${bigPrice}
       ${s.prices.length ? `<div class="sc-metric" data-wk>A calcular o dia da semana mais barato neste posto…</div>` : ""}      <h3>Preços atuais</h3>
