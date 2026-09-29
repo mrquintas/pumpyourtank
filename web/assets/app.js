@@ -906,10 +906,11 @@
     }
     // ficha do posto escolhido no "Raio": num cartão ao lado, em vez da janela
     // o cartão está sempre lá (não mexe na grelha); sem posto escolhido mostra uma indicação
-    cards.push(`<section class="sbox dpstation tstation" aria-label="Informação do posto">
+    // o ✕ fica dentro da área com scroll (fixo no topo), para não tapar a barra de scroll
+    cards.push(`<section class="sbox dpstation tstation" aria-label="Informação do posto"><div class="tsscroll">
       ${state.topStation ? `<button type="button" class="iconbtn close" id="tsclose" aria-label="Fechar"><svg class="i"><use href="#i-close"/></svg></button>` : ""}
       <div id="tsbody">${state.topStation ? "" : `<h3>Ficha do posto</h3>
-        <p class="hint">${st.tops.raio ? "Escolha um posto da lista do raio para ver aqui a ficha." : "Use a sua localização e escolha um posto da lista do raio para ver aqui a ficha."}</p>`}</div></section>`);
+        <p class="hint">${st.tops.raio ? "Escolha um posto da lista do raio para ver aqui a ficha." : "Use a sua localização e escolha um posto da lista do raio para ver aqui a ficha."}</p>`}</div></div></section>`);
     // mapa do distrito primeiro. Reaproveita o cartão (e o mapa Leaflet) já existente em vez de o recriar:
     // recriar um mapa Leaflet cujo contentor saiu do DOM dá erros e faz piscar.
     const keepMap = (state.selDistrito || raioOn()) ? $("#tops .dmapbox") : null;
