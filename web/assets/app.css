@@ -391,13 +391,14 @@ select:focus-visible, input:focus-visible, button:focus-visible { outline: 2px s
 /* mapa do distrito ao lado do "Raio": ocupa a altura da linha (definida pelo cartão do Raio) */
 .dmapbox { display: flex; flex-direction: column; }
 .dmap { flex: 1 1 0; min-height: 260px; border-radius: 10px; background: var(--card-2); }
-/* "Explorar por distrito": todos os cartões com a altura do cartão do mapa (--exrow, medido em JS) */
+/* "Explorar por distrito": todos os cartões com a altura do maior entre o mapa e o ranking completo
+   (--exrow, medido em JS a partir do conteúdo, para o ranking nunca ter scroll) */
 .exgrid { grid-auto-rows: var(--exrow, auto); }
 .exgrid > .sbox { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
 .exgrid > .sbox[hidden] { display: none; }
-.exgrid > #chorobox { align-self: start; }
+.exgrid > #chorobox > *, .exgrid > #rankbox > * { flex-shrink: 0; }   /* medidos pelo conteúdo: não encolher */
 .exgrid > #brandsbox { grid-column: -2 / -1; }   /* marcas sempre na última coluna, à direita */
-.exgrid #sdistritos, .exgrid #sbrands, .exgrid #dpsbody { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.exgrid #sbrands, .exgrid #dpsbody { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .exgrid .dplist { min-height: 0; }
 .toplist { list-style: none; margin: 0; padding: 0; }
 .toplist li { display: grid; grid-template-columns: 22px 1fr auto; gap: 8px; align-items: center; padding: 7px 2px; border-top: 1px solid var(--line); cursor: pointer; }

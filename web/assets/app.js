@@ -384,11 +384,24 @@
     $$("#wkrange button").forEach((b) => b.addEventListener("click", async () => {
       state.wkDays = +b.dataset.days; segActive("#wkrange", b); await loadWeekday(); renderWeekday();
     }));
-    // cartões de "Explorar por distrito" com a altura do cartão do mapa
-    new ResizeObserver(() => {
-      const h = $("#chorobox").offsetHeight;
-      if (h) $("#exgrid").style.setProperty("--exrow", h + "px");
-    }).observe($("#chorobox"));
+    // cartões de "Explorar por distrito": altura do maior entre o mapa e o ranking completo (sem scroll).
+    // Mede o conteúdo (soma dos filhos), não a caixa, porque a caixa estica com a linha.
+    const natH = (el) => {
+      const cs = getComputedStyle(el);
+      let h = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) + parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth);
+      for (const c of el.children) {
+        if (c.hidden) continue;
+        const s = getComputedStyle(c);
+        h += c.offsetHeight + parseFloat(s.marginTop) + parseFloat(s.marginBottom);
+      }
+      return Math.ceil(h);
+    };
+    const fitExRow = () => {
+      const h = Math.max(natH($("#chorobox")), natH($("#rankbox")));
+      if (h > 50) $("#exgrid").style.setProperty("--exrow", h + "px");
+    };
+    const exRO = new ResizeObserver(fitExRow);
+    ["#chorobox", "#rankbox", "#sdistritos", "#choromap"].forEach((s) => exRO.observe($(s)));
     $$("#dpsort button").forEach((b) => b.addEventListener("click", () => {
       dp.sort = b.dataset.sort; segActive("#dpsort", b);
       if (dp.rows.length) { renderDistPick(); $("#dppostos").scrollTop = 0; }
