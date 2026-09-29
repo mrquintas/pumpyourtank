@@ -424,14 +424,6 @@
     };
     const exRO = new ResizeObserver(fitExRow);
     ["#chorobox", "#rankbox", "#sdistritos", "#choromap"].forEach((s) => exRO.observe($(s)));
-    // escala de cores do mapa do distrito (o cartão é redesenhado, por isso delegação no #tops)
-    $("#tops").addEventListener("click", (e) => {
-      const b = e.target.closest("#dmscale button");
-      if (!b || b.classList.contains("active")) return;
-      dm.scale = b.dataset.scale; store.set("dmscale", dm.scale);
-      segActive("#dmscale", b);
-      drawDistMap().catch((e) => console.error("mapa do distrito:", e));
-    });
     $$("#dpsort button").forEach((b) => b.addEventListener("click", () => {
       dp.sort = b.dataset.sort; segActive("#dpsort", b);
       if (dp.rows.length) { renderDistPick(); $("#dppostos").scrollTop = 0; }
@@ -1264,6 +1256,7 @@
     });
     bind("#dpfreg", (li) => selectFreg(li.dataset.freg));
     bind("#dppostos", (li) => pickStation(+li.dataset.id));
+    renderChoroLegend();
     drawDistMap().catch((e) => console.error("mapa do distrito:", e));
   }
 
@@ -1281,8 +1274,7 @@
   }
 
   // --- mapa do distrito selecionado (ao lado do "Raio"), com os postos e o posto escolhido destacado
-  const dm = { map: null, outline: null, dots: null, code: null, freg: null, fregCode: null, zoomFreg: undefined,
-    scale: store.get("dmscale", "area") };
+  const dm = { map: null, outline: null, dots: null, code: null, freg: null, fregCode: null, zoomFreg: undefined };
   const fregShapeCache = new Map();
   function getFregShapes(code) {
     if (!fregShapeCache.has(code)) {
@@ -1309,14 +1301,23 @@
       return `<section class="sbox placeholder"><h3>Mapa do distrito</h3>
         <p class="hint">Escolha um distrito no mapa ou no ranking acima para o ver aqui, com os postos.</p></section>`;
     }
-    const s = dm.scale;
-    return `<section class="sbox dmapbox">
-      <div class="boxhead"><h3 id="dmaptitle">Distrito</h3>
-        <div class="seg small" id="dmscale" role="group" aria-label="Escala de cores">
-          <button type="button" data-scale="area" class="${s === "area" ? "active" : ""}" title="Cores relativas aos postos desta área">${raioOn() ? "Raio" : "Distrito"}</button>
-          <button type="button" data-scale="pais" class="${s === "pais" ? "active" : ""}" title="Cores relativas a todos os postos do país">País</button>
-        </div></div>
-      <p class="hint" id="dmaphint">A carregar…</p><div id="dmap" class="dmap"></div><div id="dmapleg" class="legend"></div></section>`;
+    return `<section class="sbox dmapbox"><h3 id="dmaptitle">Distrito</h3><p class="hint" id="dmaphint">A carregar…</p><div id="dmap" class="dmap"></div></section>`;
+  }
+  // legenda do mapa de Portugal: com um distrito escolhido, mostra os preços dos postos desse distrito
+  function renderChoroLegend() {
+    if (!dpReady() || raioOn()) return;   // sem distrito: fica a legenda nacional (drawChoropleth)
+    const prices = dp.rows.filter((r) => r.price != null).map((r) => +r.price);
+    const q = sextiles(prices);
+    if (!q) return;
+    const avg = prices.reduce((a, b) => a + b, 0) / prices.length, from = [q.lo, ...q.th];
+    const ico = (id, cls, label) => `<svg class="i legico ${cls}" role="img" aria-label="${label}"><title>${label}</title><use href="#${id}"/></svg>`;
+    const leg = $("#choroleg");
+    leg.innerHTML = `<span class="legtitle">Postos · ${esc(dp.name)}</span>`
+      + ico("i-down", "p-cheap", "Mais barato")
+      + PRICE_RAMP.map((c, i) => `<span class="sw" title="${i < 5 ? `até ${fmtPrice(q.th[i])}` : `acima de ${fmtPrice(q.th[4])}`}"><i></i>${nf(conv(from[i]), 3)}</span>`).join("")
+      + ico("i-up", "p-dear", "Mais caro")
+      + `<span class="legstats">${prices.length} postos · mín. ${fmtPrice(q.lo)} · média ${fmtPrice(avg)} · máx. ${fmtPrice(Math.max(...prices))}</span>`;
+    leg.querySelectorAll(".sw i").forEach((el, i) => { el.style.background = PRICE_RAMP[i]; });
   }
   const sextiles = (vals) => {
     const p = vals.filter((v) => v != null).map(Number).sort((a, b) => a - b), n = p.length;
@@ -1403,23 +1404,11 @@
     }
     const name = (state.stats?.by_distrito || []).find((d) => d.code === code)?.name || "";
     $("#dmaptitle").textContent = raio ? `Raio · ${state.radius} km` : `Distrito · ${name}`;
-    const sb = $('#dmscale [data-scale="area"]');   // o cartão é reaproveitado: atualizar o rótulo da escala
-    if (sb) sb.textContent = raio ? "Raio" : "Distrito";
     dm.dots.clearLayers();
     if (!dpReady()) return;
-    // cores pelo preço relativo (sextis), como no mapa principal: dentro da área (distrito/raio) ou no país todo
-    const q = (dm.scale === "pais" && state.mapRows.length ? sextiles(state.mapRows.map((r) => r.price)) : null)
-      || sextiles(dp.rows.map((r) => r.price));
+    // cores pelo preço relativo dentro do distrito (sextis), como no mapa principal (legenda no mapa de Portugal)
+    const q = sextiles(dp.rows.map((r) => r.price));
     const color = (p) => { if (p == null || !q) return cssVar("--muted"); let i = 0; while (i < 5 && p > q.th[i]) i++; return PRICE_RAMP[i]; };
-    const leg = $("#dmapleg");
-    if (leg && q) {
-      const ico = (id, cls, label) => `<svg class="i legico ${cls}" role="img" aria-label="${label}"><title>${label}</title><use href="#${id}"/></svg>`;
-      const from = [q.lo, ...q.th];
-      leg.innerHTML = ico("i-down", "p-cheap", "Mais barato")
-        + PRICE_RAMP.map((c, i) => `<span class="sw" title="${i < 5 ? `até ${fmtPrice(q.th[i])}` : `acima de ${fmtPrice(q.th[4])}`}"><i></i>${nf(conv(from[i]), 3)}</span>`).join("")
-        + ico("i-up", "p-dear", "Mais caro");
-      leg.querySelectorAll(".sw i").forEach((el, i) => { el.style.background = PRICE_RAMP[i]; });
-    }
     const unit = state.fuelUnits[state.fuel], stroke = cssVar("--card");
     let sel = null;
     // quantos postos da área estão dentro do círculo (só esbate pelo raio se o círculo apanhar algum)
@@ -1517,6 +1506,7 @@
     const ico = (id, cls, label) => `<svg class="i legico ${cls}" role="img" aria-label="${label}"><title>${label}</title><use href="#${id}"/></svg>`;
     leg.innerHTML = ico("i-down", "p-cheap", "Mais barato") + ramp.map((c, i) => `<span class="sw" title="${fmtPrice(lo + step * i)} – ${fmtPrice(lo + step * (i + 1))}"><i></i>${nf(conv(lo + step * i), 3)}</span>`).join("") + ico("i-up", "p-dear", "Mais caro");
     leg.querySelectorAll(".sw i").forEach((el, i) => { el.style.background = ramp[i]; });
+    renderChoroLegend();   // com distrito escolhido, a legenda passa a mostrar os preços dos postos dele
   }
 
   // ------------------------------------------------------------ ficha do posto
