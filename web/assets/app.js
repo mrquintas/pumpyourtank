@@ -545,7 +545,8 @@
     try {
       const loc = await api("locate", { lat: lat.toFixed(5), lon: lon.toFixed(5) });
       state.lat = lat; state.lon = lon; state.loc = loc;
-      state.selDistrito = loc.distrito_code;
+      // a localização guardada (refresh) não pré-seleciona o distrito: as estatísticas começam sem filtros
+      if (source !== "guardada") state.selDistrito = loc.distrito_code;
       store.set("loc", { lat, lon });
       const html = `📍 <b>${esc(loc.freguesia)}</b>, ${esc(loc.concelho)} (${esc(loc.distrito)})`;
       $("#locinfo").innerHTML = html; $("#slocinfo").innerHTML = html;
