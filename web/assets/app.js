@@ -424,6 +424,12 @@
     };
     const exRO = new ResizeObserver(fitExRow);
     ["#chorobox", "#rankbox", "#sdistritos", "#choromap"].forEach((s) => exRO.observe($(s)));
+    // ✕ da ficha em "Explorar por distrito": larga o posto (a localização mantém-se)
+    $("#dpsclose").addEventListener("click", () => {
+      dp.station = null;
+      if (dp.rows.length) renderDistPick(); else dpStationEmpty();
+      reloadWeekday();
+    });
     $$("#dpsort button").forEach((b) => b.addEventListener("click", () => {
       dp.sort = b.dataset.sort; segActive("#dpsort", b);
       if (dp.rows.length) { renderDistPick(); $("#dppostos").scrollTop = 0; }
@@ -1438,10 +1444,12 @@
 
   // ficha do posto escolhido, num cartão ao lado da lista de postos
   function showDpStation(id) {
+    $("#dpsclose").hidden = false;
     return showStationIn($("#dpsbody"), id, () => dp.station === id);
   }
   // sem posto escolhido o cartão continua lá (não mexe na grelha), com uma indicação
   function dpStationEmpty() {
+    $("#dpsclose").hidden = true;
     $("#dpsbody").innerHTML = `<h3>Ficha do posto</h3>
       <p class="hint">${dp.rows.length ? "Escolha um posto na lista ou no mapa do distrito para ver aqui a ficha." : "Escolha um distrito e depois um posto para ver aqui a ficha."}</p>`;
   }
