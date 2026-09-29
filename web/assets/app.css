@@ -366,13 +366,10 @@ select:focus-visible, input:focus-visible, button:focus-visible { outline: 2px s
 .wkrow.worst .wkbar { background: var(--dear); opacity: 1; }
 .wkval { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
 .wknote { font-size: .82rem; color: var(--muted); margin-top: 8px; }
-.addrline { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.navbtn {
-  flex: none; width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center;
-  background: var(--primary-bg); color: var(--primary-ink); box-shadow: var(--primary-glow); text-decoration: none;
-}
-.navbtn:hover { filter: brightness(1.08); }
-.navbtn svg.i { width: 20px; height: 20px; }
+/* nome do posto clicável (abre o caminho no Google Maps), com o pin antes do nome */
+.gmlink { display: inline-flex; align-items: flex-start; gap: 6px; color: inherit; text-decoration: none; }
+.gmlink:hover span { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+.gmico { width: 15px; height: 15px; flex: none; margin-top: .25em; }   /* pequeno, alinhado com a 1.ª linha do nome */
 .sc-metric { margin-top: 8px; padding: 8px 10px; border-radius: 10px; background: var(--accent-soft); font-size: .84rem; }
 .locbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; background: var(--card) var(--card-sheen); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; box-shadow: var(--shadow); }
 .locbar .range { flex: 1; min-width: 220px; }
