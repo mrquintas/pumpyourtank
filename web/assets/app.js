@@ -31,8 +31,26 @@
   let panelSeq = 0, statsSeq = 0;
   const charts = {};
   // estatísticas: freguesias e postos do distrito selecionado (filtro distrito → freguesia → posto)
-  const dp = { key: null, rows: [], name: "", freg: null, fregName: "", station: null, sort: "price", brand: null };
+  const dp = { key: null, rows: [], name: "", freg: null, fregName: "", station: null, sort: "price", brand: null, mode: "distrito" };
   const brandOk = (r) => !dp.brand || r.brand === dp.brand;
+  // origem das listas: "raio" (postos à volta da localização, atravessa distritos) ou "distrito"
+  const raioOn = () => dp.mode === "raio" && state.lat != null;
+  function dpSource() {
+    if (raioOn()) {
+      return { key: `r:${state.lat.toFixed(4)},${state.lon.toFixed(4)},${state.radius}:${state.fuel}`,
+        path: "stats/raio-postos", name: () => `${state.radius} km à sua volta`,
+        params: { lat: state.lat.toFixed(5), lon: state.lon.toFixed(5), radius_km: state.radius, fuel: state.fuel } };
+    }
+    if (state.selDistrito) {
+      const code = state.selDistrito;
+      return { key: `${code}:${state.fuel}`, path: "stats/distrito-postos",
+        name: () => (state.stats?.by_distrito || []).find((d) => d.code === code)?.name || "",
+        params: { distrito: code, fuel: state.fuel } };
+    }
+    return null;
+  }
+  const dpReady = () => !!dp.rows.length && dp.key === dpSource()?.key;
+  const distKm = (r) => (state.lat == null ? null : haversineKm(state.lat, state.lon, r.lat, r.lon));
 
   // ------------------------------------------------------------ utilitários
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => (
@@ -353,7 +371,11 @@
     $("#radius").addEventListener("input", (e) => { setRadius(e.target.value); drawMe(); });
     $("#radius").addEventListener("change", () => { store.set("radius", state.radius); refreshPanel(); });
     $("#sradius").addEventListener("input", (e) => setRadius(e.target.value));
-    $("#sradius").addEventListener("change", () => { store.set("radius", state.radius); loadStats(); });
+    $("#sradius").addEventListener("change", () => {
+      store.set("radius", state.radius);
+      if (state.lat != null) dp.mode = "raio";   // mexer no raio: as listas passam a mostrar o que está dentro dele
+      loadStats();
+    });
     $("#seldistrito").addEventListener("change", async (e) => { await loadConcelhos(e.target.value); refreshPanel(); });
     $("#selconcelho").addEventListener("change", async (e) => { await loadFreguesias(e.target.value); refreshPanel(); });
     $("#selfreguesia").addEventListener("change", () => refreshPanel());
@@ -402,6 +424,18 @@
     };
     const exRO = new ResizeObserver(fitExRow);
     ["#chorobox", "#rankbox", "#sdistritos", "#choromap"].forEach((s) => exRO.observe($(s)));
+    // escala de cores do mapa do distrito (o cartão é redesenhado, por isso delegação no #tops)
+    $("#tops").addEventListener("click", (e) => {
+      const b = e.target.closest("#dmscale button");
+      if (!b || b.classList.contains("active")) return;
+      dm.scale = b.dataset.scale; store.set("dmscale", dm.scale);
+      segActive("#dmscale", b);
+      drawDistMap().catch(() => {});
+    });
+    $$("#dpmode button").forEach((b) => b.addEventListener("click", () => {
+      if (b.disabled || b.classList.contains("active")) return;
+      dp.mode = b.dataset.mode; loadStats();
+    }));
     $$("#dpsort button").forEach((b) => b.addEventListener("click", () => {
       dp.sort = b.dataset.sort; segActive("#dpsort", b);
       if (dp.rows.length) { renderDistPick(); $("#dppostos").scrollTop = 0; }
@@ -718,10 +752,11 @@
   }
   // o dia mais barato segue o filtro: posto → freguesia → distrito → raio da localização
   async function loadWeekday() {
-    const same = state.selDistrito && dp.key?.startsWith(state.selDistrito + ":");
+    // freguesia/posto só contam se pertencem às listas atuais; no modo raio não se filtra pelo distrito
+    const same = dp.key != null && dp.key === dpSource()?.key;
     state.weekday = await api("stats/weekday", {
       fuel: state.fuel, days: state.wkDays, lat: state.lat, lon: state.lon, radius_km: state.radius,
-      distrito: state.selDistrito, freguesia: same ? dp.freg : null, station: same ? dp.station : null,
+      distrito: raioOn() ? null : state.selDistrito, freguesia: same ? dp.freg : null, station: same ? dp.station : null,
     });
   }
   const reloadWeekday = () => loadWeekday().then(renderWeekday).catch(() => {});
@@ -796,7 +831,10 @@
     $("#sdistritos").innerHTML = strip(st.by_distrito, state.selDistrito, unit);
     // escolher o distrito pelo nome: filtra freguesias, postos e marcas (clicar outra vez limpa)
     $("#sdistritos").querySelectorAll("li[data-code]").forEach((li) => {
-      const go = () => { state.selDistrito = li.dataset.code === state.selDistrito ? null : li.dataset.code; loadStats(); };
+      const go = () => {
+        dp.mode = "distrito";   // escolher um distrito volta a mostrar o distrito inteiro
+        state.selDistrito = li.dataset.code === state.selDistrito ? null : li.dataset.code; loadStats();
+      };
       li.addEventListener("click", go);
       li.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
     });
@@ -821,7 +859,7 @@
     if (!st) return;
     const unit = state.fuelUnits[state.fuel];
     let rows, where, min;
-    if (state.selDistrito && dp.key === `${state.selDistrito}:${state.fuel}` && dp.rows.length) {
+    if (dpReady()) {
       min = dp.freg ? 1 : 3;
       where = dp.freg ? dp.fregName : dp.name;
       const g = new Map();
@@ -833,7 +871,7 @@
       }
       rows = [...g.values()].filter((b) => b.stations >= min)
         .map((b) => ({ ...b, avg_price: b.sum / b.stations })).sort((a, b) => a.avg_price - b.avg_price);
-    } else if (state.selDistrito && st.by_brand_distrito) {
+    } else if (!raioOn() && state.selDistrito && st.by_brand_distrito) {
       ({ rows, name: where } = st.by_brand_distrito); min = 3;   // enquanto a lista de postos carrega
     } else {
       rows = st.by_brand; where = null; min = 10;
@@ -866,7 +904,8 @@
     const LABEL = { pais: "País", distrito: "Distrito", concelho: "Concelho", freguesia: "Freguesia", raio: "Raio" };
     const title = { pais: () => "Portugal", distrito: (a) => a.name, concelho: (a) => a.name, freguesia: (a) => a.name, raio: (a) => a.name };
     // distrito/concelho/freguesia ficam a cargo de "Explorar por distrito"
-    const cards = ["raio", "pais"].filter((k) => st.tops[k]).map((k) => {
+    // "País" e "Os 5 mais caros do país" retirados por agora
+    const cards = ["raio"].filter((k) => st.tops[k]).map((k) => {
       const t = st.tops[k];
       return `<section class="sbox"><h3>${LABEL[k]} · ${esc(title[k](t.area || {}))}</h3>
         <p class="hint">${t.summary.stations} postos · média ${fmtPrice(t.summary.avg_price, unit)}</p>
@@ -878,7 +917,6 @@
         <button type="button" class="btn primary" id="sgeo2">Usar a minha localização</button></section>`);
     }
     cards.unshift(distMapCard());   // mapa do distrito primeiro, para não separar as listas
-    cards.push(`<section class="sbox"><h3>Os 5 mais caros do país</h3><p class="hint">Para evitar.</p>${topList(st.dearest, unit, false)}</section>`);
     $("#tops").innerHTML = cards.join("");
     drawDistMap().catch(() => {});
     $("#sgeo2")?.addEventListener("click", useGeolocation);
@@ -1131,15 +1169,20 @@
     });
   }
 
-  // --- ao lado do mapa: freguesias e postos do distrito selecionado
+  // --- ao lado do mapa: freguesias e postos — do distrito selecionado ou num raio à volta da localização
   async function loadDistPick() {
-    const code = state.selDistrito, key = code ? `${code}:${state.fuel}` : null;
+    const src = dpSource(), key = src?.key ?? null;
+    $$("#dpmode button").forEach((b) => {
+      b.classList.toggle("active", b.dataset.mode === (raioOn() ? "raio" : "distrito"));
+      if (b.dataset.mode === "raio") b.disabled = state.lat == null;
+    });
     if (key === dp.key) return;
-    if (dp.key?.slice(0, 2) !== code) { dp.freg = null; dp.station = null; }
+    const base = (k) => k?.slice(0, k.lastIndexOf(":"));   // sem o combustível
+    if (base(dp.key) !== base(key)) dp.freg = null;   // a freguesia só se mantém se a área não mudou
+    const keepStation = dp.station;
     dp.key = key; dp.rows = [];
-    if (!dp.station) $("#dpstation").hidden = true;
-    if (!code) {
-      dp.name = "";
+    if (!src) {
+      dp.name = ""; dp.station = null; $("#dpstation").hidden = true;
       $("#dptitle").textContent = "Freguesias";
       $("#dphint").textContent = "Clique num distrito no mapa para ver as freguesias.";
       $("#dpptitle").textContent = "Postos";
@@ -1149,12 +1192,15 @@
     }
     $("#dphint").textContent = "A carregar…";
     try {
-      const rows = await api("stats/distrito-postos", { distrito: code, fuel: state.fuel });
+      const rows = await api(src.path, src.params);
       if (dp.key !== key) return;
       dp.rows = rows;
-      dp.name = (state.stats?.by_distrito || []).find((d) => d.code === code)?.name || "";
-      $("#dptitle").textContent = `Freguesias${dp.name ? " · " + dp.name : ""}`;
-      $("#dphint").textContent = "Escolha uma freguesia para filtrar os postos.";
+      if (!rows.some((r) => r.id === keepStation)) { dp.station = null; $("#dpstation").hidden = true; }
+      dp.name = src.name();
+      $("#dptitle").textContent = `Freguesias · ${dp.name}`;
+      $("#dphint").textContent = raioOn()
+        ? "Aumente o raio para incluir mais freguesias. Escolha uma para filtrar os postos."
+        : "Escolha uma freguesia para filtrar os postos.";
       $("#dpfreg").hidden = false; $("#dppostos").hidden = false;
       renderDistPick();
     } catch (e) {
@@ -1186,12 +1232,18 @@
     if (dp.sort === "price") {   // a API devolve por localidade; sem preço vai para o fim
       postos.sort((a, b) => (a.price == null) - (b.price == null) || (+a.price || 0) - (+b.price || 0)
         || (a.locality || "").localeCompare(b.locality || "", "pt"));
+    } else if (dp.sort === "dist" && state.lat != null) {
+      postos.sort((a, b) => distKm(a) - distKm(b));
     }
     $("#dpptitle").textContent = `Postos · ${dp.freg ? dp.fregName : dp.name}${dp.brand ? " · " + dp.brand : ""}`;
     $("#dpphint").textContent = `${postos.length} postos. Escolha um para o usar como a sua localização.`;
     $("#dppostos").innerHTML = postos.length
-      ? postos.map((r) => item(`data-id="${r.id}"`, r.id === dp.station, r.locality || r.freguesia,
-          [r.name, r.brand].filter(Boolean).join(" · "), r.price != null ? fmtPrice(r.price, unit) : "—")).join("")
+      ? postos.map((r) => {
+        const d = distKm(r);
+        return item(`data-id="${r.id}"`, r.id === dp.station, r.locality || r.freguesia,
+          [r.name, r.brand, d != null ? `${nf(d, 1)} km` : null].filter(Boolean).join(" · "),
+          r.price != null ? fmtPrice(r.price, unit) : "—");
+      }).join("")
       : `<li class="none">Sem postos.</li>`;
     const bind = (sel, fn) => $(sel).querySelectorAll("li[tabindex]").forEach((li) => {
       li.addEventListener("click", () => fn(li));
@@ -1216,7 +1268,8 @@
   }
 
   // --- mapa do distrito selecionado (ao lado do "Raio"), com os postos e o posto escolhido destacado
-  const dm = { map: null, outline: null, dots: null, code: null, freg: null, fregCode: null, zoomFreg: undefined };
+  const dm = { map: null, outline: null, dots: null, code: null, freg: null, fregCode: null, zoomFreg: undefined,
+    scale: store.get("dmscale", "area") };
   const fregShapeCache = new Map();
   function getFregShapes(code) {
     if (!fregShapeCache.has(code)) {
@@ -1239,18 +1292,30 @@
     reloadWeekday();
   }
   function distMapCard() {
-    if (!state.selDistrito) {
+    if (!state.selDistrito && !raioOn()) {
       return `<section class="sbox placeholder"><h3>Mapa do distrito</h3>
         <p class="hint">Escolha um distrito no mapa ou no ranking acima para o ver aqui, com os postos.</p></section>`;
     }
-    return `<section class="sbox dmapbox"><h3 id="dmaptitle">Distrito</h3><p class="hint" id="dmaphint">A carregar…</p><div id="dmap" class="dmap"></div></section>`;
+    const s = dm.scale;
+    return `<section class="sbox dmapbox">
+      <div class="boxhead"><h3 id="dmaptitle">Distrito</h3>
+        <div class="seg small" id="dmscale" role="group" aria-label="Escala de cores">
+          <button type="button" data-scale="area" class="${s === "area" ? "active" : ""}" title="Cores relativas aos postos desta área">${raioOn() ? "Raio" : "Distrito"}</button>
+          <button type="button" data-scale="pais" class="${s === "pais" ? "active" : ""}" title="Cores relativas a todos os postos do país">País</button>
+        </div></div>
+      <p class="hint" id="dmaphint">A carregar…</p><div id="dmap" class="dmap"></div><div id="dmapleg" class="legend"></div></section>`;
   }
+  const sextiles = (vals) => {
+    const p = vals.filter((v) => v != null).map(Number).sort((a, b) => a - b), n = p.length;
+    return n ? { lo: p[0], th: [1, 2, 3, 4, 5].map((k) => p[Math.min(n - 1, Math.floor(k * n / 6))]) } : null;
+  };
 
   async function drawDistMap() {
     const el = $("#dmap");
     if (dm.map && dm.map.getContainer() !== el) {
       dm.map.remove();
-      Object.assign(dm, { map: null, outline: null, code: null, freg: null, fregCode: null, zoomFreg: undefined });
+      Object.assign(dm, { map: null, outline: null, code: null, freg: null, fregCode: null, zoomFreg: undefined,
+        circle: null, fitKey: null });
     }
     if (!el) return;
     const code = state.selDistrito;
@@ -1267,17 +1332,34 @@
     const { distritos } = await getShapes();
     if (!dm.map || dm.map.getContainer() !== el || state.selDistrito !== code) return;
     if (dm.code !== code) {
-      const d = distritos.find((x) => x.code === code);
+      dm.outline?.remove(); dm.outline = null;
+      const d = code && distritos.find((x) => x.code === code);
       if (d) {
         dm.outline = L.geoJSON(d.geometry, { interactive: false,
           style: { color: cssVar("--accent"), weight: 2, fillColor: cssVar("--accent"), fillOpacity: 0.05 } }).addTo(dm.map);
-        dm.map.fitBounds(dm.outline.getBounds(), { padding: [10, 10], animate: false });
       }
       dm.code = code;
     }
+    // círculo do raio à volta da localização
+    const raio = raioOn(), hasLoc = state.lat != null;
+    const circleBounds = hasLoc ? L.latLng(state.lat, state.lon).toBounds(state.radius * 2000) : null;
+    if (hasLoc) {
+      if (!dm.circle) {
+        dm.circle = L.circle([state.lat, state.lon], { radius: state.radius * 1000, interactive: false,
+          color: cssVar("--me"), weight: 1.5, dashArray: "5 5", fillColor: cssVar("--me"), fillOpacity: 0.05 }).addTo(dm.map);
+      }
+      dm.circle.setLatLng([state.lat, state.lon]).setRadius(state.radius * 1000);
+    } else if (dm.circle) { dm.circle.remove(); dm.circle = null; }
+    // enquadramento: o raio (modo raio) ou o distrito; a freguesia escolhida tem prioridade (mais abaixo)
+    const fitKey = raio ? `r:${state.lat},${state.lon},${state.radius}` : `d:${code}`;
+    if (dm.fitKey !== fitKey) {
+      dm.fitKey = fitKey; dm.zoomFreg = undefined;
+      const b = raio ? circleBounds : dm.outline?.getBounds();
+      if (b) dm.map.fitBounds(b, { padding: [10, 10], animate: false });
+    }
     // limites das freguesias (clicáveis), por baixo dos postos
     let fshapes = [];
-    try { fshapes = await getFregShapes(code); } catch { /* sem limites: mostra só os postos */ }
+    if (code) { try { fshapes = await getFregShapes(code); } catch { /* sem limites: mostra só os postos */ } }
     if (!dm.map || dm.map.getContainer() !== el || state.selDistrito !== code) return;
     if (dm.fregCode !== code && fshapes.length) {
       dm.freg?.remove();
@@ -1297,27 +1379,37 @@
       dm.fregCode = code; dm.zoomFreg = undefined;
     }
     dm.freg?.setStyle(fregStyle);
-    if (dm.zoomFreg !== dp.freg) {   // zoom à freguesia escolhida (ou volta ao distrito)
+    if (dm.zoomFreg !== dp.freg) {   // zoom à freguesia escolhida (ou volta ao raio / distrito)
+      const first = dm.zoomFreg === undefined;
       dm.zoomFreg = dp.freg;
       let b = null;
       if (dp.freg) dm.freg?.eachLayer((l) => { if (l.feature.properties.code === dp.freg) b = l.getBounds(); });
-      b = b || dm.outline?.getBounds();
+      if (!b && !first) b = raio ? circleBounds : dm.outline?.getBounds();
       if (b) dm.map.fitBounds(b, { padding: [14, 14], maxZoom: 14 });
     }
     const name = (state.stats?.by_distrito || []).find((d) => d.code === code)?.name || "";
-    $("#dmaptitle").textContent = `Distrito · ${name}`;
+    $("#dmaptitle").textContent = raio ? `Raio · ${state.radius} km` : `Distrito · ${name}`;
     dm.dots.clearLayers();
-    if (dp.key !== `${code}:${state.fuel}` || !dp.rows.length) return;
-    // cores pelo preço relativo dentro do distrito (sextis), como no mapa principal
-    const prices = dp.rows.filter((r) => r.price != null).map((r) => +r.price).sort((a, b) => a - b);
-    const n = prices.length;
-    const th = [1, 2, 3, 4, 5].map((k) => prices[Math.min(n - 1, Math.floor(k * n / 6))]);
-    const color = (p) => { if (p == null || !n) return cssVar("--muted"); let i = 0; while (i < 5 && p > th[i]) i++; return PRICE_RAMP[i]; };
+    if (!dpReady()) return;
+    // cores pelo preço relativo (sextis), como no mapa principal: dentro da área (distrito/raio) ou no país todo
+    const q = (dm.scale === "pais" && state.mapRows.length ? sextiles(state.mapRows.map((r) => r.price)) : null)
+      || sextiles(dp.rows.map((r) => r.price));
+    const color = (p) => { if (p == null || !q) return cssVar("--muted"); let i = 0; while (i < 5 && p > q.th[i]) i++; return PRICE_RAMP[i]; };
+    const leg = $("#dmapleg");
+    if (leg && q) {
+      const ico = (id, cls, label) => `<svg class="i legico ${cls}" role="img" aria-label="${label}"><title>${label}</title><use href="#${id}"/></svg>`;
+      const from = [q.lo, ...q.th];
+      leg.innerHTML = ico("i-down", "p-cheap", "Mais barato")
+        + PRICE_RAMP.map((c, i) => `<span class="sw" title="${i < 5 ? `até ${fmtPrice(q.th[i])}` : `acima de ${fmtPrice(q.th[4])}`}"><i></i>${nf(conv(from[i]), 3)}</span>`).join("")
+        + ico("i-up", "p-dear", "Mais caro");
+      leg.querySelectorAll(".sw i").forEach((el, i) => { el.style.background = PRICE_RAMP[i]; });
+    }
     const unit = state.fuelUnits[state.fuel], stroke = cssVar("--card");
     let sel = null;
     for (const r of dp.rows) {
       if (r.id === dp.station) { sel = r; continue; }
-      const faded = (dp.freg && r.dicofre !== dp.freg) || !brandOk(r);
+      // esbatidos: fora da freguesia/marca escolhida ou, no modo distrito, fora do círculo do raio
+      const faded = (dp.freg && r.dicofre !== dp.freg) || !brandOk(r) || (hasLoc && !raio && distKm(r) > state.radius);
       L.circleMarker([r.lat, r.lon], { radius: 5, weight: 1, color: stroke, fillColor: color(r.price == null ? null : +r.price),
         fillOpacity: faded ? 0.25 : 0.95, opacity: faded ? 0.3 : 1 })
         .bindTooltip(`<b>${esc(r.name)}</b><br>${esc(r.locality || "")} · <b>${fmtPrice(r.price, unit)}</b>`, { className: "stip", direction: "top", offset: [0, -4] })
@@ -1328,7 +1420,10 @@
         .bindTooltip(`<b>${esc(sel.name)}</b><br>${esc(sel.locality || "")} · <b>${fmtPrice(sel.price, unit)}</b>`, { className: "stip", direction: "top", offset: [0, -8] })
         .addTo(dm.dots);
     }
-    $("#dmaphint").textContent = `${dp.rows.filter(brandOk).length} postos${dp.brand ? " " + dp.brand : ""}${dp.freg ? ` · freguesia de ${dp.fregName} em destaque` : ""}`
+    const inRaio = hasLoc && !raio ? dp.rows.filter((r) => brandOk(r) && distKm(r) <= state.radius).length : null;
+    $("#dmaphint").textContent = `${dp.rows.filter(brandOk).length} postos${dp.brand ? " " + dp.brand : ""}`
+      + (inRaio != null ? ` (${inRaio} a menos de ${state.radius} km)` : "")
+      + (dp.freg ? ` · freguesia de ${dp.fregName} em destaque` : "")
       + (sel ? ` · selecionado: ${sel.name}` : " · clique num posto para o escolher");
   }
 
@@ -1384,6 +1479,7 @@
         layer.on("mouseout", () => choroLayer.resetStyle(layer));
         // clicar no distrito já selecionado limpa a seleção e volta a mostrar o país todo
         layer.on("click", (e) => {
+          dp.mode = "distrito";   // escolher um distrito volta a mostrar o distrito inteiro
           if (f.properties.code === state.selDistrito) { state.selDistrito = null; loadStats(); }
           else setLocation(e.latlng.lat, e.latlng.lng, "mapa");
         });
