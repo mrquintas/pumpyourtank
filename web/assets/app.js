@@ -1090,6 +1090,7 @@
     if (key === dp.key) return;
     if (dp.key?.slice(0, 2) !== code) { dp.freg = null; dp.station = null; }
     dp.key = key; dp.rows = [];
+    if (!dp.station) $("#dpstation").hidden = true;
     if (!code) {
       dp.name = "";
       $("#dptitle").textContent = "Freguesias";
@@ -1128,6 +1129,7 @@
     $("#dpfreg").innerHTML = item(`data-freg=""`, !dp.freg, "Todas as freguesias", "", dp.rows.length, "n")
       + fl.map((f) => item(`data-freg="${f.code}"`, f.code === dp.freg, f.name, f.concelho, f.n, "n")).join("");
     dp.fregName = dp.freg ? fregs.get(dp.freg)?.name || "" : "";
+    if (!dp.station) $("#dpstation").hidden = true;
     renderBrands();
     const postos = dp.rows.filter((r) => !dp.freg || r.dicofre === dp.freg);
     $("#dpptitle").textContent = `Postos · ${dp.freg ? dp.fregName : dp.name}`;
@@ -1153,11 +1155,25 @@
     if (!r) return;
     dp.station = id;
     renderDistPick();
+    showDpStation(id);
     await setLocation(r.lat, r.lon, "posto");
     if (state.lat !== r.lat || state.lon !== r.lon) return;
     const addr = [r.address, [r.postal_code, r.locality].filter(Boolean).join(" ")].filter(Boolean).join(", ");
     const html = `📍 <b>${esc(r.name)}</b>${addr ? ", " + esc(addr) : ""}`;
     $("#locinfo").innerHTML = html; $("#slocinfo").innerHTML = html;
+  }
+
+  // ficha do posto escolhido, num cartão ao lado da lista de postos
+  async function showDpStation(id) {
+    const box = $("#dpstation"), body = $("#dpsbody");
+    box.hidden = false;
+    body.innerHTML = `<p class="sub">A carregar…</p>`;
+    state.openStationId = id;
+    let s;
+    try { s = await api(`stations/${id}`); } catch (e) { body.innerHTML = `<p class="error">${esc(e.message)}</p>`; return; }
+    if (dp.station !== id) return;
+    body.innerHTML = stationHTML(s, true);
+    wireHistory(body, id, s, 30);
   }
 
   // --- mapa coroplético por distrito
