@@ -830,7 +830,8 @@
         <div class="note">combustível · Brent <span class="${deltaCls(ch["30d"]?.brent_eur_l)}">${fmtPct(ch["30d"]?.brent_eur_l)}</span></div></div>`;
 
     renderInsights();
-    renderTops(st, unit);
+    // "Onde abastecer" escondida: não desenhar (um mapa Leaflet num contentor invisível não tem tamanho)
+    if (!$("#ondeabastecer").hidden) renderTops(st, unit);
     $("#sdistritos").innerHTML = strip(st.by_distrito, state.selDistrito, unit);
     // escolher o distrito pelo nome: filtra freguesias, postos e marcas (clicar outra vez limpa)
     $("#sdistritos").querySelectorAll("li[data-code]").forEach((li) => {

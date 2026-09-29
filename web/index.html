@@ -7,9 +7,9 @@
   <meta name="description" content="Mapa dos preços dos combustíveis em Portugal: postos mais baratos perto de si, na sua freguesia, concelho ou distrito, estatísticas e comparação com o preço do petróleo Brent.">
   <meta name="theme-color" content="#0f766e">
   <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
-  <script src="/assets/theme.js?v=20260930062000"></script>
+  <script src="/assets/theme.js?v=20260930063000"></script>
   <link rel="stylesheet" href="/vendor/leaflet.css">
-  <link rel="stylesheet" href="/assets/app.css?v=20260930062000">
+  <link rel="stylesheet" href="/assets/app.css?v=20260930063000">
 </head>
 <body>
   <svg class="sprite" aria-hidden="true">
@@ -270,15 +270,18 @@
         </section>
       </div>
 
-      <h2 class="sech">Onde abastecer</h2>
-      <div class="locbar">
-        <button id="sgeo" class="btn primary" type="button"><svg class="i"><use href="#i-locate"/></svg>Usar a minha localização</button>
-        <span id="slocinfo" class="muted">ou clique num distrito no mapa acima</span>
-        <label class="range">Raio: <b id="sradiusval">10</b> km
-          <input id="sradius" type="range" min="1" max="50" step="1" value="10">
-        </label>
+      <!-- "Onde abastecer" escondida por agora (retirar o hidden para a voltar a mostrar) -->
+      <div id="ondeabastecer" class="statsgroup" hidden>
+        <h2 class="sech">Onde abastecer</h2>
+        <div class="locbar">
+          <button id="sgeo" class="btn primary" type="button"><svg class="i"><use href="#i-locate"/></svg>Usar a minha localização</button>
+          <span id="slocinfo" class="muted">ou clique num distrito no mapa acima</span>
+          <label class="range">Raio: <b id="sradiusval">10</b> km
+            <input id="sradius" type="range" min="1" max="50" step="1" value="10">
+          </label>
+        </div>
+        <div id="tops" class="sgrid"></div>
       </div>
-      <div id="tops" class="sgrid"></div>
 
       <section class="sbox">
         <h3>Concelhos por preço médio</h3>
@@ -308,6 +311,6 @@
 
   <script src="/vendor/leaflet.js"></script>
   <script src="/vendor/chart.umd.min.js"></script>
-  <script src="/assets/app.js?v=20260930062000"></script>
+  <script src="/assets/app.js?v=20260930063000"></script>
 </body>
 </html>
