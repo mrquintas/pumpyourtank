@@ -1187,7 +1187,7 @@
     const keepStation = dp.station;
     dp.key = key; dp.rows = [];
     if (!src) {
-      dp.name = ""; dp.station = null; $("#dpstation").hidden = true;
+      dp.name = ""; dp.station = null; dpStationEmpty();
       $("#dptitle").textContent = "Freguesias";
       $("#dphint").textContent = "Clique num distrito no mapa para ver as freguesias.";
       $("#dpptitle").textContent = "Postos";
@@ -1200,7 +1200,7 @@
       const rows = await api(src.path, src.params);
       if (dp.key !== key) return;
       dp.rows = rows;
-      if (!rows.some((r) => r.id === keepStation)) { dp.station = null; $("#dpstation").hidden = true; }
+      if (!rows.some((r) => r.id === keepStation)) { dp.station = null; dpStationEmpty(); }
       dp.name = src.name();
       $("#dptitle").textContent = `Freguesias · ${dp.name}`;
       $("#dphint").textContent = raioOn()
@@ -1231,7 +1231,7 @@
     $("#dpfreg").innerHTML = item(`data-freg=""`, !dp.freg, "Todas as freguesias", "", total, "n")
       + fl.map((f) => item(`data-freg="${f.code}"`, f.code === dp.freg, f.name, f.concelho, f.n, "n")).join("");
     dp.fregName = dp.freg ? fregs.get(dp.freg)?.name || "" : "";
-    if (!dp.station) $("#dpstation").hidden = true;
+    if (!dp.station) dpStationEmpty();
     renderBrands();
     const postos = dp.rows.filter((r) => (!dp.freg || r.dicofre === dp.freg) && brandOk(r));
     if (dp.sort === "price") {   // a API devolve por localidade; sem preço vai para o fim
@@ -1437,8 +1437,12 @@
 
   // ficha do posto escolhido, num cartão ao lado da lista de postos
   function showDpStation(id) {
-    $("#dpstation").hidden = false;
     return showStationIn($("#dpsbody"), id, () => dp.station === id);
+  }
+  // sem posto escolhido o cartão continua lá (não mexe na grelha), com uma indicação
+  function dpStationEmpty() {
+    $("#dpsbody").innerHTML = `<h3>Ficha do posto</h3>
+      <p class="hint">${dp.rows.length ? "Escolha um posto na lista ou no mapa do distrito para ver aqui a ficha." : "Escolha um distrito e depois um posto para ver aqui a ficha."}</p>`;
   }
 
   // ficha do posto (a mesma da janela) dentro de um cartão; `still()` diz se ainda é o posto pedido

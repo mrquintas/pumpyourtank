@@ -386,8 +386,9 @@ select:focus-visible, input:focus-visible, button:focus-visible { outline: 2px s
 .tstation { position: relative; display: flex; flex-direction: column; min-height: 420px; overflow: hidden; }
 .tstation .close { position: absolute; top: 10px; right: 10px; z-index: 2; }
 .tstation #tsbody { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
-.tstation h2 { margin-right: 40px; }
+.dpstation.tstation h2 { margin-right: 40px; }   /* espaço para o ✕ (mais específico que .dpstation h2) */
 .toplist li.on { background: var(--accent-soft); border-radius: 8px; box-shadow: inset 3px 0 0 var(--accent); }
+.dpstation #dpsbody > h3:first-child { margin: 0 0 2px; font-size: 1rem; }   /* título do cartão vazio, igual aos outros */
 .dpstation h2 { margin: 0 0 2px; font-size: 1.12rem; line-height: 1.25; }
 .dpstation .sub { color: var(--muted); font-size: .82rem; }
 .dpstation h3 { font-size: .88rem; margin: 14px 0 6px; }
