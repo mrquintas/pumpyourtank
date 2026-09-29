@@ -847,7 +847,7 @@
         <p class="hint">Use a sua localização para ver os 5 postos mais baratos num raio de ${state.radius} km.</p>
         <button type="button" class="btn primary" id="sgeo2">Usar a minha localização</button></section>`);
     }
-    cards.splice(1, 0, distMapCard());
+    cards.unshift(distMapCard());   // mapa do distrito primeiro, para não separar as listas
     cards.push(`<section class="sbox"><h3>Os 5 mais caros do país</h3><p class="hint">Para evitar.</p>${topList(st.dearest, unit, false)}</section>`);
     $("#tops").innerHTML = cards.join("");
     drawDistMap().catch(() => {});

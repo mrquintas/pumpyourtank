@@ -629,28 +629,48 @@ async def stats_weekday(
     lat: Lat | None = None,
     lon: Lon | None = None,
     radius_km: Annotated[float, Query(ge=0.5, le=100)] = 10,
+    distrito: Annotated[str | None, Query(pattern=DISTRITO_RE)] = None,
+    freguesia: Annotated[str | None, Query(pattern=FREGUESIA_RE)] = None,
+    station: Annotated[int | None, Query(ge=1, le=10**9)] = None,
 ):
     """Dia da semana mais barato.
 
-    Com lat/lon: preço médio dos postos dentro do raio, dia a dia, a partir do histórico recolhido
-    por nós (só é fiável com >= 4 semanas de recolha). Sem dados suficientes, usa a média oficial DGEG.
+    Área (por prioridade): posto → freguesia → distrito → raio à volta de lat/lon.
+    Preço médio dos postos da área, dia a dia, a partir do histórico recolhido por nós
+    (só é fiável com >= 4 semanas de recolha). Sem área ou sem dados suficientes, usa a média oficial DGEG.
     """
-    area = None
-    if lat is not None and lon is not None:
-        params = {"f": fuel, "days": days, "lat": lat, "lon": lon, "r": radius_km * 1000}
+    params = {"f": fuel, "days": days, "lat": lat, "lon": lon, "r": radius_km * 1000}
+    area, cond = None, None
+    if station:
+        params["sid"] = station
+        cond = "s.id = %(sid)s"
+        n = await fetch_one("SELECT name FROM stations WHERE id = %s", (station,))
+        area = {"scope": "posto", "name": n and n["name"]}
+    elif freguesia:
+        params["code"] = freguesia
+        cond = "s.dicofre = %(code)s"
+        n = await fetch_one("SELECT name FROM freguesias WHERE dicofre = %s", (freguesia,))
+        area = {"scope": "freguesia", "name": n and n["name"]}
+    elif distrito:
+        params["code"] = distrito
+        cond = "left(s.dicofre, 2) = %(code)s"
+        n = await fetch_one("SELECT distrito AS name FROM freguesias WHERE distrito_code = %s LIMIT 1", (distrito,))
+        area = {"scope": "distrito", "name": n and n["name"]}
+    elif lat is not None and lon is not None:
+        cond = "ST_DWithin(s.geog, ST_SetSRID(ST_MakePoint(%(lon)s, %(lat)s), 4326)::geography, %(r)s)"
+        area = {"scope": "raio", "name": f"{radius_km:g} km"}
+    if area:
+        min_days = 14 if station else AREA_WEEKDAY_MIN_DAYS
         start = await fetch_one("SELECT min(collected_at)::date AS d FROM price_history")
         covered = (datetime.now().date() - start["d"]).days if start and start["d"] else 0
         stations = await fetch_one(
-            """SELECT count(*) AS n FROM stations s JOIN current_prices cp ON cp.station_id = s.id
-               WHERE cp.fuel_type_id = %(f)s
-                 AND ST_DWithin(s.geog, ST_SetSRID(ST_MakePoint(%(lon)s, %(lat)s), 4326)::geography, %(r)s)""",
-            params)
-        area = {"radius_km": radius_km, "stations": stations["n"], "days_covered": covered,
-                "min_days": AREA_WEEKDAY_MIN_DAYS}
-        if covered >= AREA_WEEKDAY_MIN_DAYS and stations["n"] > 0:
+            f"""SELECT count(*) AS n FROM stations s JOIN current_prices cp ON cp.station_id = s.id
+                WHERE cp.fuel_type_id = %(f)s AND {cond}""", params)
+        area.update({"radius_km": radius_km, "stations": stations["n"], "days_covered": covered,
+                     "min_days": min_days})
+        if covered >= min_days and stations["n"] > 0:
             rows = await fetch(
-                """WITH st AS (SELECT s.id FROM stations s
-                               WHERE ST_DWithin(s.geog, ST_SetSRID(ST_MakePoint(%(lon)s, %(lat)s), 4326)::geography, %(r)s)),
+                f"""WITH st AS (SELECT s.id FROM stations s WHERE {cond}),
                         h AS (SELECT station_id, price_date, price FROM price_history
                               WHERE fuel_type_id = %(f)s AND station_id IN (SELECT id FROM st)),
                         d AS (SELECT gs::date AS day FROM generate_series(
@@ -666,7 +686,7 @@ async def stats_weekday(
                    SELECT extract(isodow FROM day)::int AS dow, round(avg(price - wk_mean) * 100, 2) AS dev_cents,
                           count(*) AS n
                    FROM x WHERE wk_n = 7 GROUP BY 1 ORDER BY 1""", params)
-            out = _weekday_payload(rows, covered, AREA_WEEKDAY_MIN_DAYS)
+            out = _weekday_payload(rows, covered, min_days)
             if out["enough"]:
                 return cached({**out, "source": "area", "area": area}, 1800)
 
