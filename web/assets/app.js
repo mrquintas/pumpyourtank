@@ -1466,7 +1466,12 @@
   }
 
   // --- mapa coroplético por distrito
-  let choroMap = null, choroLayer = null, choroMe = null;
+  let choroMap = null, choroLayer = null, choroMe = null, choroFitCode;
+  function choroBounds() {   // o distrito escolhido, ou Portugal inteiro
+    let b = null;
+    if (state.selDistrito) choroLayer.eachLayer((l) => { if (l.feature.properties.code === state.selDistrito) b = l.getBounds(); });
+    return b || choroLayer.getBounds();
+  }
   async function drawChoropleth(rows, unit) {
     const { distritos } = await getShapes();
     if (!choroMap) {
@@ -1475,7 +1480,7 @@
         doubleClickZoom: false, boxZoom: false, keyboard: false, touchZoom: false, zoomSnap: 0.1,
         zoomAnimation: false, fadeAnimation: false, markerZoomAnimation: false,
       });
-      new ResizeObserver(() => { choroMap.invalidateSize(); if (choroLayer) choroMap.fitBounds(choroLayer.getBounds(), { padding: [8, 8] }); })
+      new ResizeObserver(() => { choroMap.invalidateSize(); if (choroLayer) choroMap.fitBounds(choroBounds(), { padding: [8, 8] }); })
         .observe($("#choromap"));
     }
     const ramp = isDark() ? CHORO.dark : CHORO.light;
@@ -1510,9 +1515,16 @@
         });
       },
     }).addTo(choroMap);
-    const fit = () => { choroMap.invalidateSize(); choroMap.fitBounds(choroLayer.getBounds(), { padding: [8, 8], animate: false }); };
-    fit();
-    requestAnimationFrame(() => requestAnimationFrame(fit));
+    // zoom ao distrito escolhido (animado quando a escolha muda); sem distrito, Portugal inteiro
+    const code = state.selDistrito || null, changed = choroFitCode !== undefined && choroFitCode !== code;
+    choroFitCode = code;
+    const fit = (anim) => {
+      choroMap.invalidateSize();
+      if (anim) choroMap.flyToBounds(choroBounds(), { padding: [12, 12], duration: 0.6 });
+      else choroMap.fitBounds(choroBounds(), { padding: [8, 8], animate: false });
+    };
+    fit(changed);
+    if (!changed) requestAnimationFrame(() => requestAnimationFrame(() => fit(false)));
     if (choroMe) { choroMap.removeLayer(choroMe); choroMe = null; }
     if (state.lat != null) {
       choroMe = L.circleMarker([state.lat, state.lon], { radius: 6, color: "#fff", weight: 2, fillColor: cssVar("--me"), fillOpacity: 1, interactive: false }).addTo(choroMap);
