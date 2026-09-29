@@ -432,6 +432,8 @@ select:focus-visible, input:focus-visible, button:focus-visible { outline: 2px s
 .legend { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 8px; font-size: .72rem; color: var(--muted); }
 .legend .sw { display: inline-flex; align-items: center; gap: 4px; }
 .legend .legico { width: 16px; height: 16px; }
+.legend .legtitle { flex-basis: 100%; font-weight: 700; color: var(--text); }
+.legend .legstats { flex-basis: 100%; }
 .legend .sw i { width: 14px; height: 14px; border-radius: 3px; display: inline-block; }
 .leaflet-tooltip.chorotip { font-size: 12px; line-height: 1.35; }
 .strip { list-style: none; margin: 0; padding: 0; }

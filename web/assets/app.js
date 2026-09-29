@@ -1335,7 +1335,9 @@
     if (!el) return;
     const code = state.selDistrito;
     if (!dm.map) {
-      dm.map = L.map(el, { scrollWheelZoom: false, zoomSnap: 0.25 });
+      // vista inicial logo à criação: sem ela o Leaflet põe as camadas em fila e pode desenhá-las
+      // antes do renderizador estar pronto ("reading 'min'"); o enquadramento certo vem a seguir
+      dm.map = L.map(el, { scrollWheelZoom: false, zoomSnap: 0.25 }).setView(PT_CENTER, 7);
       dm.map.attributionControl.setPrefix(false);
       ESRI(isDark() ? "Canvas/World_Dark_Gray_Base" : "Canvas/World_Light_Gray_Base",
         { maxZoom: 16, attribution: "© Esri, HERE, Garmin, OpenStreetMap" }).addTo(dm.map);
