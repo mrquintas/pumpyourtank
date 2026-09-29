@@ -787,7 +787,7 @@
     });
     if (!st.tops.distrito) {
       cards.push(`<section class="sbox placeholder"><h3>Distrito · Concelho · Freguesia · Raio</h3>
-        <p class="hint">Use a sua localização ou clique num distrito no mapa abaixo para ver também os 5 mais baratos do seu distrito, concelho, freguesia e num raio de ${state.radius} km.</p>
+        <p class="hint">Use a sua localização ou clique num distrito no mapa acima para ver também os 5 mais baratos do seu distrito, concelho, freguesia e num raio de ${state.radius} km.</p>
         <button type="button" class="btn primary" id="sgeo2">Usar a minha localização</button></section>`);
     }
     cards.push(`<section class="sbox"><h3>Os 5 mais caros do país</h3><p class="hint">Para evitar.</p>${topList(st.dearest, unit, false)}</section>`);

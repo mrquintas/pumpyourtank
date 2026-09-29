@@ -372,6 +372,7 @@ async def stats_overview(
     lon: Lon | None = None,
     radius_km: Annotated[float, Query(ge=0.5, le=100)] = 10,
     top: Annotated[int, Query(ge=1, le=20)] = 5,
+    distrito: Annotated[str | None, Query(pattern=r"^\d{2}$")] = None,
 ):
     """Painel de estatísticas: tops por área, médias por distrito/marca e variação nacional."""
     has_point = lat is not None and lon is not None
@@ -400,6 +401,17 @@ async def stats_overview(
             FROM current_prices cp JOIN stations s ON s.id = cp.station_id
             WHERE {fresh} AND s.brand IS NOT NULL
             GROUP BY s.brand HAVING count(*) >= 10 ORDER BY avg_price""", {"f": fuel})
+    # marcas no distrito selecionado no mapa por distrito
+    by_brand_distrito = None
+    if distrito:
+        name = await fetch_one("SELECT distrito AS name FROM freguesias WHERE distrito_code = %s LIMIT 1", (distrito,))
+        if name:
+            by_brand_distrito = {"code": distrito, "name": name["name"], "rows": await fetch(
+                f"""SELECT s.brand AS name, count(*) AS stations,
+                           round(avg(cp.price), 3) AS avg_price, min(cp.price) AS min_price
+                    FROM current_prices cp JOIN stations s ON s.id = cp.station_id
+                    WHERE {fresh} AND s.brand IS NOT NULL AND left(s.dicofre, 2) = %(d)s
+                    GROUP BY s.brand HAVING count(*) >= 3 ORDER BY avg_price""", {"f": fuel, "d": distrito})}
     by_concelho = await fetch(
         f"""SELECT f.concelho_code AS code, f.concelho AS name, f.distrito, count(*) AS stations,
                    round(avg(cp.price), 3) AS avg_price
@@ -408,7 +420,7 @@ async def stats_overview(
             WHERE {fresh} GROUP BY 1, 2, 3 HAVING count(*) >= 3 ORDER BY avg_price""", {"f": fuel})
     return cached({
         "tops": tops, "dearest": dearest["results"], "trend": trend,
-        "by_distrito": by_distrito, "by_brand": by_brand,
+        "by_distrito": by_distrito, "by_brand": by_brand, "by_brand_distrito": by_brand_distrito,
         "concelhos_cheapest": by_concelho[:top], "concelhos_dearest": by_concelho[::-1][:top],
     }, 120)
 
