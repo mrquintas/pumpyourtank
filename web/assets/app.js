@@ -897,6 +897,8 @@
     if (state.weekday?.enough) list.push(`Historicamente, <b>${esc(state.weekday.cheapest.name)}</b> é o dia mais barato para abastecer ${fuel} ${state.weekday.source === "area" ? "na sua zona" : "em Portugal"} e ${esc(state.weekday.dearest.name)} o mais caro.`);
     if (ch["1a"]?.fuel != null) list.push(`Face a há um ano, o preço médio do ${fuel} está <b>${fmtPct(ch["1a"].fuel)}</b> (${fmtCents((ch["1a"].fuel_cents || 0) / 100)} por litro).`);
     state.insights = list;
+    // todos empilhados na mesma célula: a barra fica sempre com a altura do texto mais longo
+    $("#insighttext").innerHTML = list.map((t) => `<div class="ins">${t}</div>`).join("");
     $("#idots").innerHTML = list.map(() => "<i></i>").join("");
     showInsight(Math.min(state.insightIdx, list.length - 1));
     clearInterval(insightTimer);
@@ -908,7 +910,10 @@
     const n = state.insights?.length || 0;
     if (!n) return;
     state.insightIdx = (i + n) % n;
-    $("#insighttext").innerHTML = state.insights[state.insightIdx];
+    [...$("#insighttext").children].forEach((el, j) => {
+      el.classList.toggle("on", j === state.insightIdx);
+      el.setAttribute("aria-hidden", j === state.insightIdx ? "false" : "true");
+    });
     [...$("#idots").children].forEach((d, j) => d.classList.toggle("on", j === state.insightIdx));
     if (manual) clearInterval(insightTimer);
   }

@@ -310,6 +310,9 @@ select:focus-visible, input:focus-visible, button:focus-visible { outline: 2px s
 :root[data-theme="dark"] .inav .iconbtn { background: rgba(255, 255, 255, .06); border-color: rgba(255, 255, 255, .08); }
 .insight .bulb { width: 26px; height: 26px; }
 .itext { flex: 1; min-width: 0; font-size: .98rem; }
+#insighttext { display: grid; }
+#insighttext .ins { grid-area: 1 / 1; visibility: hidden; }
+#insighttext .ins.on { visibility: visible; }
 .ilabel { font-size: .7rem; font-weight: 800; text-transform: uppercase; letter-spacing: .07em; opacity: .85; }
 .inav { display: flex; align-items: center; gap: 8px; }
 .inav .iconbtn { width: 30px; height: 30px; background: rgba(255, 255, 255, .18); border-color: transparent; color: inherit; }
