@@ -212,6 +212,16 @@
     $("#areacard .aclabel").textContent = "Resumo da área visível" + (f ? ` · ${f}` : "");
   }
 
+  // --- o resumo da área visível pode ser minimizado num ícone sobre o mapa
+  function setAreaCardMin(min) {
+    $("#areacard").hidden = min;
+    $("#acicon").hidden = !min;
+    store.set("areacardMin", min);
+  }
+  $("#accollapse").addEventListener("click", () => { setAreaCardMin(true); $("#acicon").focus(); });
+  $("#acicon").addEventListener("click", () => { setAreaCardMin(false); $("#accollapse").focus(); });
+  setAreaCardMin(store.get("areacardMin", false));
+
   function inView(rows) {
     const b = map.getBounds();
     return rows.filter((s) => b.contains([s.lat, s.lon]));
