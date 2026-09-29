@@ -31,7 +31,8 @@
   let panelSeq = 0, statsSeq = 0;
   const charts = {};
   // estatísticas: freguesias e postos do distrito selecionado (filtro distrito → freguesia → posto)
-  const dp = { key: null, rows: [], name: "", freg: null, fregName: "", station: null, sort: "price" };
+  const dp = { key: null, rows: [], name: "", freg: null, fregName: "", station: null, sort: "price", brand: null };
+  const brandOk = (r) => !dp.brand || r.brand === dp.brand;
 
   // ------------------------------------------------------------ utilitários
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => (
@@ -825,11 +826,27 @@
       rows = st.by_brand; where = null; min = 10;
     }
     $("#sbrandstitle").textContent = `Preço médio por marca · ${where || "Portugal"}`;
-    $("#sbrandshint").textContent = min === 1
+    $("#sbrandshint").textContent = (min === 1
       ? `Todas as marcas com postos em ${where}.`
-      : `Marcas com pelo menos ${min} postos${where ? " em " + where : ""}.` + (where ? "" : " Clique num distrito no mapa para filtrar.");
+      : `Marcas com pelo menos ${min} postos${where ? " em " + where : ""}.`)
+      + (dp.brand ? ` Filtro: ${dp.brand} (clique de novo para limpar).` : " Clique numa marca para filtrar os postos.");
     $("#sbrands").innerHTML = strip(rows, null, unit);
     $("#sbrands").querySelectorAll(".dot").forEach((d) => { d.style.left = d.dataset.pos + "%"; });
+    // clicar numa marca filtra postos, freguesias e o mapa do distrito
+    $("#sbrands").querySelectorAll(".strip li").forEach((li, i) => {
+      const name = rows[i]?.name;
+      if (!name) return;
+      li.dataset.brand = name; li.tabIndex = 0;
+      li.classList.toggle("me", name === dp.brand);
+      const go = () => selectBrand(name === dp.brand ? null : name);
+      li.addEventListener("click", go);
+      li.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
+    });
+  }
+
+  function selectBrand(name) {
+    dp.brand = name; dp.station = null;
+    if (dp.rows.length) renderDistPick(); else renderBrands();
   }
 
   function renderTops(st, unit) {
@@ -1134,26 +1151,30 @@
 
   function renderDistPick() {
     const unit = state.fuelUnits[state.fuel];
+    // filtros encadeados: distrito → freguesia → marca (com marca, só freguesias onde ela existe)
     const fregs = new Map();
     for (const r of dp.rows) {
       const f = fregs.get(r.dicofre) || { code: r.dicofre, name: r.freguesia, concelho: r.concelho, n: 0 };
-      f.n++; fregs.set(r.dicofre, f);
+      if (brandOk(r)) f.n++;
+      fregs.set(r.dicofre, f);
     }
-    const fl = [...fregs.values()].sort((a, b) => a.name.localeCompare(b.name, "pt"));
+    const fl = [...fregs.values()].filter((f) => f.n > 0 || f.code === dp.freg)
+      .sort((a, b) => a.name.localeCompare(b.name, "pt"));
+    const total = dp.rows.filter(brandOk).length;
     const item = (attrs, sel, name, sub, val, cls = "") => `<li ${attrs} tabindex="0" class="${sel ? "sel" : ""}">
         <span class="dpmain"><span class="dpname">${esc(name)}</span>${sub ? `<span class="dpsub">${esc(sub)}</span>` : ""}</span>
         <span class="dpval ${cls}">${val}</span></li>`;
-    $("#dpfreg").innerHTML = item(`data-freg=""`, !dp.freg, "Todas as freguesias", "", dp.rows.length, "n")
+    $("#dpfreg").innerHTML = item(`data-freg=""`, !dp.freg, "Todas as freguesias", "", total, "n")
       + fl.map((f) => item(`data-freg="${f.code}"`, f.code === dp.freg, f.name, f.concelho, f.n, "n")).join("");
     dp.fregName = dp.freg ? fregs.get(dp.freg)?.name || "" : "";
     if (!dp.station) $("#dpstation").hidden = true;
     renderBrands();
-    const postos = dp.rows.filter((r) => !dp.freg || r.dicofre === dp.freg);
+    const postos = dp.rows.filter((r) => (!dp.freg || r.dicofre === dp.freg) && brandOk(r));
     if (dp.sort === "price") {   // a API devolve por localidade; sem preço vai para o fim
       postos.sort((a, b) => (a.price == null) - (b.price == null) || (+a.price || 0) - (+b.price || 0)
         || (a.locality || "").localeCompare(b.locality || "", "pt"));
     }
-    $("#dpptitle").textContent = `Postos · ${dp.freg ? dp.fregName : dp.name}`;
+    $("#dpptitle").textContent = `Postos · ${dp.freg ? dp.fregName : dp.name}${dp.brand ? " · " + dp.brand : ""}`;
     $("#dpphint").textContent = `${postos.length} postos. Escolha um para o usar como a sua localização.`;
     $("#dppostos").innerHTML = postos.length
       ? postos.map((r) => item(`data-id="${r.id}"`, r.id === dp.station, r.locality || r.freguesia,
@@ -1252,7 +1273,7 @@
         pane: "fregs", style: fregStyle,
         onEachFeature: (f, layer) => {
           layer.bindTooltip(() => {
-            const n = dp.rows.filter((r) => r.dicofre === f.properties.code).length;
+            const n = dp.rows.filter((r) => r.dicofre === f.properties.code && brandOk(r)).length;
             return `<b>${esc(f.properties.name)}</b><br>${esc(f.properties.concelho)} · ${n} ${n === 1 ? "posto" : "postos"}`;
           }, { sticky: true, className: "stip" });
           layer.on("mouseover", () => { if (f.properties.code !== dp.freg) layer.setStyle({ weight: 1.6, opacity: 1, color: cssVar("--accent") }); });
@@ -1283,7 +1304,7 @@
     let sel = null;
     for (const r of dp.rows) {
       if (r.id === dp.station) { sel = r; continue; }
-      const faded = dp.freg && r.dicofre !== dp.freg;
+      const faded = (dp.freg && r.dicofre !== dp.freg) || !brandOk(r);
       L.circleMarker([r.lat, r.lon], { radius: 5, weight: 1, color: stroke, fillColor: color(r.price == null ? null : +r.price),
         fillOpacity: faded ? 0.25 : 0.95, opacity: faded ? 0.3 : 1 })
         .bindTooltip(`<b>${esc(r.name)}</b><br>${esc(r.locality || "")} · <b>${fmtPrice(r.price, unit)}</b>`, { className: "stip", direction: "top", offset: [0, -4] })
@@ -1294,7 +1315,7 @@
         .bindTooltip(`<b>${esc(sel.name)}</b><br>${esc(sel.locality || "")} · <b>${fmtPrice(sel.price, unit)}</b>`, { className: "stip", direction: "top", offset: [0, -8] })
         .addTo(dm.dots);
     }
-    $("#dmaphint").textContent = `${dp.rows.length} postos${dp.freg ? ` · freguesia de ${dp.fregName} em destaque` : ""}`
+    $("#dmaphint").textContent = `${dp.rows.filter(brandOk).length} postos${dp.brand ? " " + dp.brand : ""}${dp.freg ? ` · freguesia de ${dp.fregName} em destaque` : ""}`
       + (sel ? ` · selecionado: ${sel.name}` : " · clique num posto para o escolher");
   }
 
