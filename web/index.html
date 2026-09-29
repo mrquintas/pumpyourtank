@@ -7,9 +7,9 @@
   <meta name="description" content="Mapa dos preços dos combustíveis em Portugal: postos mais baratos perto de si, na sua freguesia, concelho ou distrito, estatísticas e comparação com o preço do petróleo Brent.">
   <meta name="theme-color" content="#0f766e">
   <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
-  <script src="/assets/theme.js?v=20260929220000"></script>
+  <script src="/assets/theme.js?v=20260929221500"></script>
   <link rel="stylesheet" href="/vendor/leaflet.css">
-  <link rel="stylesheet" href="/assets/app.css?v=20260929220000">
+  <link rel="stylesheet" href="/assets/app.css?v=20260929221500">
 </head>
 <body>
   <svg class="sprite" aria-hidden="true">
@@ -232,6 +232,14 @@
           <div id="choromap" class="choromap" role="img" aria-label="Mapa de Portugal com o preço médio por distrito"></div>
           <div id="choroleg" class="legend"></div>
         </section>
+        <section class="sbox" id="distpick">
+          <h3 id="dptitle">Freguesias e postos</h3>
+          <p class="hint" id="dphint">Clique num distrito no mapa para ver as freguesias e os postos.</p>
+          <div class="dpgrid" id="dpgrid" hidden>
+            <div class="dpcol"><h4>Freguesias</h4><ul id="dpfreg" class="dplist" aria-label="Freguesias"></ul></div>
+            <div class="dpcol"><h4>Postos</h4><ul id="dppostos" class="dplist" aria-label="Postos"></ul></div>
+          </div>
+        </section>
         <section class="sbox">
           <h3>Ranking dos distritos</h3>
           <p class="hint" id="sdistritoshint">Preço médio, do mais barato para o mais caro.</p>
@@ -283,6 +291,6 @@
 
   <script src="/vendor/leaflet.js"></script>
   <script src="/vendor/chart.umd.min.js"></script>
-  <script src="/assets/app.js?v=20260929220000"></script>
+  <script src="/assets/app.js?v=20260929221500"></script>
 </body>
 </html>

@@ -774,6 +774,7 @@
     drawOfficial();
     renderWeekday();
     drawChoropleth(st.by_distrito, unit).catch(() => {});
+    loadDistPick();
   }
 
   function renderTops(st, unit) {
@@ -1035,6 +1036,73 @@
       },
       plugins: [endLabels],
     });
+  }
+
+  // --- ao lado do mapa: freguesias e postos do distrito selecionado
+  const dp = { key: null, rows: [], freg: null, station: null };
+  async function loadDistPick() {
+    const code = state.selDistrito, key = code ? `${code}:${state.fuel}` : null;
+    if (key === dp.key) return;
+    if (dp.key?.slice(0, 2) !== code) { dp.freg = null; dp.station = null; }
+    dp.key = key;
+    if (!code) {
+      dp.rows = [];
+      $("#dptitle").textContent = "Freguesias e postos";
+      $("#dphint").textContent = "Clique num distrito no mapa para ver as freguesias e os postos.";
+      $("#dpgrid").hidden = true;
+      return;
+    }
+    $("#dphint").textContent = "A carregar…";
+    try {
+      const rows = await api("stats/distrito-postos", { distrito: code, fuel: state.fuel });
+      if (dp.key !== key) return;
+      dp.rows = rows;
+      const name = (state.stats?.by_distrito || []).find((d) => d.code === code)?.name || "";
+      $("#dptitle").textContent = `Freguesias e postos${name ? " · " + name : ""}`;
+      $("#dphint").textContent = `${rows.length} postos. Escolha uma freguesia e depois um posto para o usar como a sua localização.`;
+      $("#dpgrid").hidden = false;
+      renderDistPick();
+    } catch (e) {
+      if (dp.key === key) { dp.key = null; $("#dphint").textContent = e.message; }
+    }
+  }
+
+  function renderDistPick() {
+    const unit = state.fuelUnits[state.fuel];
+    const fregs = new Map();
+    for (const r of dp.rows) {
+      const f = fregs.get(r.dicofre) || { code: r.dicofre, name: r.freguesia, concelho: r.concelho, n: 0 };
+      f.n++; fregs.set(r.dicofre, f);
+    }
+    const fl = [...fregs.values()].sort((a, b) => a.name.localeCompare(b.name, "pt"));
+    const item = (attrs, sel, name, sub, val, cls = "") => `<li ${attrs} tabindex="0" class="${sel ? "sel" : ""}">
+        <span class="dpmain"><span class="dpname">${esc(name)}</span>${sub ? `<span class="dpsub">${esc(sub)}</span>` : ""}</span>
+        <span class="dpval ${cls}">${val}</span></li>`;
+    $("#dpfreg").innerHTML = item(`data-freg=""`, !dp.freg, "Todas as freguesias", "", dp.rows.length, "n")
+      + fl.map((f) => item(`data-freg="${f.code}"`, f.code === dp.freg, f.name, f.concelho, f.n, "n")).join("");
+    const postos = dp.rows.filter((r) => !dp.freg || r.dicofre === dp.freg);
+    $("#dppostos").innerHTML = postos.length
+      ? postos.map((r) => item(`data-id="${r.id}"`, r.id === dp.station, r.locality || r.freguesia,
+          [r.name, r.brand].filter(Boolean).join(" · "), r.price != null ? fmtPrice(r.price, unit) : "—")).join("")
+      : `<li class="none">Sem postos.</li>`;
+    const bind = (sel, fn) => $(sel).querySelectorAll("li[tabindex]").forEach((li) => {
+      li.addEventListener("click", () => fn(li));
+      li.addEventListener("keydown", (e) => { if (e.key === "Enter") fn(li); });
+    });
+    bind("#dpfreg", (li) => { dp.freg = li.dataset.freg || null; renderDistPick(); $("#dppostos").scrollTop = 0; });
+    bind("#dppostos", (li) => pickStation(+li.dataset.id));
+  }
+
+  async function pickStation(id) {
+    const r = dp.rows.find((x) => x.id === id);
+    if (!r) return;
+    dp.station = id;
+    renderDistPick();
+    await setLocation(r.lat, r.lon, "posto");
+    if (state.lat !== r.lat || state.lon !== r.lon) return;
+    const addr = [r.address, [r.postal_code, r.locality].filter(Boolean).join(" ")].filter(Boolean).join(", ");
+    const html = `📍 <b>${esc(r.name)}</b>${addr ? ", " + esc(addr) : ""}`;
+    $("#locinfo").innerHTML = html; $("#slocinfo").innerHTML = html;
   }
 
   // --- mapa coroplético por distrito

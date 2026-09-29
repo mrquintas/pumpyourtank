@@ -366,6 +366,21 @@ select:focus-visible, input:focus-visible, button:focus-visible { outline: 2px s
 .sc-metric { margin-top: 8px; padding: 8px 10px; border-radius: 10px; background: var(--accent-soft); font-size: .84rem; }
 .locbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; background: var(--card) var(--card-sheen); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; box-shadow: var(--shadow); }
 .locbar .range { flex: 1; min-width: 220px; }
+.dpgrid { display: grid; grid-template-columns: 1fr 1.3fr; gap: 10px; margin-top: 6px; }
+.dpgrid[hidden] { display: none; }
+.dpcol { min-width: 0; }
+.dpcol h4 { margin: 0 0 6px; font-size: .72rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.dplist { list-style: none; margin: 0; padding: 0; max-height: 340px; overflow-y: auto; overscroll-behavior: contain; }
+.dplist li { display: flex; gap: 8px; align-items: baseline; padding: 6px 8px; border-radius: 8px; cursor: pointer; font-size: .84rem; line-height: 1.25; }
+.dplist li:hover { background: var(--accent-soft); }
+.dplist li.sel { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+.dplist li.sel .dpname { font-weight: 700; color: var(--accent); }
+.dplist .dpmain { flex: 1; min-width: 0; }
+.dplist .dpname { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dplist .dpsub { display: block; font-size: .74rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dplist .dpval { flex: none; font-weight: 700; font-variant-numeric: tabular-nums; font-size: .8rem; }
+.dplist .dpval.n { color: var(--muted); font-weight: 600; }
+@media (max-width: 520px) { .dpgrid { grid-template-columns: 1fr; } .dplist { max-height: 240px; } }
 .toplist { list-style: none; margin: 0; padding: 0; }
 .toplist li { display: grid; grid-template-columns: 22px 1fr auto; gap: 8px; align-items: center; padding: 7px 2px; border-top: 1px solid var(--line); cursor: pointer; }
 .toplist li:first-child { border-top: 0; }
