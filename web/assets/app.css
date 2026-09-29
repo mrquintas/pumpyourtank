@@ -426,6 +426,13 @@ select:focus-visible, input:focus-visible, button:focus-visible { outline: 2px s
 .exgrid > #brandsbox { grid-column: -2 / -1; }   /* marcas sempre na última coluna, à direita */
 .exgrid #sbrands { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .exgrid .dplist { min-height: 0; }
+/* mobile (uma coluna): cada cartão fica com a altura do conteúdo quando este é menor;
+   se for maior, fica com a altura atual (--exrow) e faz scroll por dentro */
+@media (max-width: 760px) {
+  .exgrid { grid-auto-rows: auto; }
+  .exgrid > .sbox { max-height: var(--exrow, none); }
+  .exgrid .dplist, .exgrid #sbrands, .exgrid .dpstation .tsscroll { flex: 0 1 auto; }
+}
 /* a linha destacada (.me) usa margem negativa de 6px: dar-lhe folga dentro da área com scroll, sem scroll horizontal */
 .exgrid #sbrands { overflow-x: hidden; padding-inline: 6px; margin-inline: -6px; }
 .toplist { list-style: none; margin: 0; padding: 0; }

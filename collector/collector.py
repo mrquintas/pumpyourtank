@@ -393,6 +393,50 @@ def collect_markets(conn, client):
             log.warning("%s falhou: %s", name, e)
 
 
+SNAPSHOT_HOUR = int(os.environ.get("SNAPSHOT_HOUR", "1"))   # hora (Lisboa) do registo diário
+SNAPSHOT_MAX_AGE_DAYS = 90   # postos sem atualização há mais tempo não entram no registo diário
+
+
+def snapshot_daily(conn) -> int:
+    """Registo diário permanente (price_daily): o preço em vigor às SNAPSHOT_HOUR:00 de cada dia.
+
+    Calculado a partir do price_history, por isso é exato e recupera os dias em falta
+    (ex.: coletor parado ou sem internet). Os preços atuais continuam em current_prices.
+    O primeiro dia registado é o primeiro cuja hora do registo já apanha a recolha a correr.
+    """
+    total = 0
+    with conn.cursor() as cur:
+        cur.execute(
+            """SELECT d::date FROM generate_series(
+                   coalesce((SELECT max(day) + 1 FROM price_daily),
+                            (SELECT (min(collected_at) - make_interval(hours => %(h)s))::date + 1 FROM price_history)),
+                   (now() - make_interval(hours => %(h)s))::date, interval '1 day') d""", {"h": SNAPSHOT_HOUR})
+        days = [r[0] for r in cur.fetchall()]
+        for day in days:
+            cur.execute(
+                """INSERT INTO price_daily (day, station_id, fuel_type_id, price, price_date)
+                   SELECT DISTINCT ON (station_id, fuel_type_id)
+                          %(d)s, station_id, fuel_type_id, price, price_date
+                   FROM price_history
+                   WHERE price_date < %(d)s::date + make_interval(hours => %(h)s)
+                     AND price_date >= %(d)s::date - %(age)s
+                   ORDER BY station_id, fuel_type_id, price_date DESC
+                   ON CONFLICT DO NOTHING""", {"d": day, "h": SNAPSHOT_HOUR, "age": SNAPSHOT_MAX_AGE_DAYS})
+            total += cur.rowcount
+            log.info("registo diário %s (às %02d:00): %d preços", day, SNAPSHOT_HOUR, cur.rowcount)
+    conn.commit()
+    return total
+
+
+def seconds_to_snapshot() -> float:
+    """Segundos até à próxima SNAPSHOT_HOUR:00 (+30 s de margem), na hora local do contentor (TZ)."""
+    now = datetime.now()
+    at = now.replace(hour=SNAPSHOT_HOUR, minute=0, second=30, microsecond=0)
+    if at <= now:
+        at += timedelta(days=1)
+    return (at - now).total_seconds()
+
+
 def run_once():
     headers = {"User-Agent": "PumpYourTank/1.0 (consulta de precos; recolha horaria)",
                "Accept": "application/json"}
@@ -419,6 +463,11 @@ def run_once():
             conn.commit()
             raise
         collect_markets(conn, client)
+        try:   # registo diário dos dias já terminados (não impede o resto da recolha)
+            snapshot_daily(conn)
+        except Exception as e:  # noqa: BLE001
+            conn.rollback()
+            log.warning("registo diário falhou: %s", e)
         n = collect_details(conn, client)
         log.info("detalhes atualizados: %d postos", n)
 
@@ -433,7 +482,8 @@ def main():
             log.exception("recolha falhou")
         if once:
             break
-        wait = INTERVAL_MIN * 60 - (time.monotonic() - start)
+        # recolha de X em X minutos, mais uma sempre às SNAPSHOT_HOUR:00 (para o registo diário)
+        wait = min(INTERVAL_MIN * 60 - (time.monotonic() - start), seconds_to_snapshot())
         log.info("próxima recolha em %.0f s", max(wait, 60))
         end = time.monotonic() + max(wait, 60)
         while not _stop and time.monotonic() < end:
