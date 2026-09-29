@@ -7,9 +7,9 @@
   <meta name="description" content="Mapa dos preços dos combustíveis em Portugal: postos mais baratos perto de si, na sua freguesia, concelho ou distrito, estatísticas e comparação com o preço do petróleo Brent.">
   <meta name="theme-color" content="#0f766e">
   <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
-  <script src="/assets/theme.js?v=20260930071000"></script>
+  <script src="/assets/theme.js?v=20260930080000"></script>
   <link rel="stylesheet" href="/vendor/leaflet.css">
-  <link rel="stylesheet" href="/assets/app.css?v=20260930071000">
+  <link rel="stylesheet" href="/assets/app.css?v=20260930080000">
 </head>
 <body>
   <svg class="sprite" aria-hidden="true">
@@ -38,8 +38,8 @@
       <span class="brandname">Pump<b>Your</b>Tank</span>
     </a>
     <nav class="mainnav" aria-label="Secções">
-      <button type="button" data-view="estatisticas"><svg class="i"><use href="#i-chart"/></svg>Estatísticas</button>
-      <button type="button" data-view="mapa" class="active"><svg class="i"><use href="#i-map"/></svg>Mapa</button>
+      <button type="button" data-view="estatisticas" class="active"><svg class="i"><use href="#i-chart"/></svg>Estatísticas</button>
+      <button type="button" data-view="mapa"><svg class="i"><use href="#i-map"/></svg>Mapa</button>
     </nav>
     <div class="topctl">
       <span class="updated" id="updated"></span>
@@ -54,7 +54,7 @@
   </header>
 
   <!-- ============================== MAPA ============================== -->
-  <main id="view-mapa" class="mapview">
+  <main id="view-mapa" class="mapview" hidden>
     <div id="map"></div>
 
     <div class="leftcol">
@@ -136,7 +136,7 @@
   </main>
 
   <!-- ============================== ESTATÍSTICAS ============================== -->
-  <main id="view-estatisticas" class="statspage" hidden>
+  <main id="view-estatisticas" class="statspage">
     <div class="statsinner">
       <div class="statshead">
         <div>
@@ -300,8 +300,8 @@
   </main>
 
   <nav class="bottomnav" aria-label="Secções">
-    <button type="button" data-view="estatisticas"><svg class="i"><use href="#i-chart"/></svg>Estatísticas</button>
-    <button type="button" data-view="mapa" class="active"><svg class="i"><use href="#i-map"/></svg>Mapa</button>
+    <button type="button" data-view="estatisticas" class="active"><svg class="i"><use href="#i-chart"/></svg>Estatísticas</button>
+    <button type="button" data-view="mapa"><svg class="i"><use href="#i-map"/></svg>Mapa</button>
   </nav>
 
   <dialog id="station" class="modal">
@@ -311,6 +311,6 @@
 
   <script src="/vendor/leaflet.js"></script>
   <script src="/vendor/chart.umd.min.js"></script>
-  <script src="/assets/app.js?v=20260930071000"></script>
+  <script src="/assets/app.js?v=20260930080000"></script>
 </body>
 </html>

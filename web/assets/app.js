@@ -322,8 +322,8 @@
     let saved = store.get("loc", null);
     if (isFinite(parseFloat(hLat)) && isFinite(parseFloat(hLon))) saved = { lat: parseFloat(hLat), lon: parseFloat(hLon) };
     if (saved && typeof saved.lat === "number") await setLocation(saved.lat, saved.lon, "guardada");
-    const statsLink = hView === "estatisticas" || hView === "stats";
-    showView(statsLink ? "estatisticas" : (hView ? "mapa" : store.get("view", "mapa")));
+    // página inicial: Estatísticas. O Mapa abre com #mapa (refresh no mapa mantém-se no mapa).
+    showView(hView === "mapa" ? "mapa" : "estatisticas");
     loadMapData().catch((e) => console.error(e));
   }
 
@@ -458,16 +458,22 @@
   const segActive = (group, btn) => $$(`${group} button`).forEach((b) => b.classList.toggle("active", b === btn));
 
   // ------------------------------------------------------------ vistas, moeda, tema
+  let mapShown = false;
   function showView(view) {
     state.view = view === "estatisticas" ? "estatisticas" : "mapa";
-    store.set("view", state.view);
     if (state.view !== "mapa") closeStationCard(false);
     $("#view-mapa").hidden = state.view !== "mapa";
     $("#view-estatisticas").hidden = state.view !== "estatisticas";
     $$(".mainnav button, .bottomnav button").forEach((b) => b.classList.toggle("active", b.dataset.view === state.view));
-    history.replaceState(null, "", state.view === "estatisticas" ? "#estatisticas" : location.pathname);
+    // Estatísticas é a página inicial (endereço limpo); o Mapa fica em #mapa
+    history.replaceState(null, "", state.view === "mapa" ? "#mapa" : location.pathname);
     document.title = (state.view === "estatisticas" ? "Estatísticas" : "Mapa") + " — PumpYourTank";
-    if (state.view === "mapa") { map.invalidateSize(); recolor(); } else loadStats();
+    if (state.view === "mapa") {
+      map.invalidateSize();
+      // o mapa foi criado escondido (sem tamanho): na 1.ª vez enquadra Portugal
+      if (!mapShown) { mapShown = true; map.fitBounds(PT_BOUNDS); }
+      recolor();
+    } else loadStats();
   }
 
   function setFuel(id) {
