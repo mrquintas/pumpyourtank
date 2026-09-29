@@ -30,6 +30,8 @@
   };
   let panelSeq = 0, statsSeq = 0;
   const charts = {};
+  // estatísticas: freguesias e postos do distrito selecionado (filtro distrito → freguesia → posto)
+  const dp = { key: null, rows: [], name: "", freg: null, fregName: "", station: null };
 
   // ------------------------------------------------------------ utilitários
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => (
@@ -691,20 +693,36 @@
       if (seq === statsSeq) $("#kpis").innerHTML = `<div class="error">${esc(e.message)}</div>`;
     }
   }
+  // o dia mais barato segue o filtro: posto → freguesia → distrito → raio da localização
   async function loadWeekday() {
-    state.weekday = await api("stats/weekday", { fuel: state.fuel, days: state.wkDays, lat: state.lat, lon: state.lon, radius_km: state.radius });
+    const same = state.selDistrito && dp.key?.startsWith(state.selDistrito + ":");
+    state.weekday = await api("stats/weekday", {
+      fuel: state.fuel, days: state.wkDays, lat: state.lat, lon: state.lon, radius_km: state.radius,
+      distrito: state.selDistrito, freguesia: same ? dp.freg : null, station: same ? dp.station : null,
+    });
   }
+  const reloadWeekday = () => loadWeekday().then(renderWeekday).catch(() => {});
+
+  const WK_AREA = {
+    posto: (a) => [a.name, `no posto ${a.name}`],
+    freguesia: (a) => [`Freguesia de ${a.name}`, `na freguesia de ${a.name}`],
+    distrito: (a) => [`Distrito de ${a.name}`, `no distrito de ${a.name}`],
+    raio: (a) => [`num raio de ${nf(a.radius_km, 0)} km`, "à sua volta"],
+  };
 
   function renderWeekday() {
     const w = state.weekday, box = $("#weekday");
     if (!w) return;
     const a = w.area;
+    const [short, where] = a ? (WK_AREA[a.scope] || WK_AREA.raio)(a) : ["Portugal", "em Portugal"];
     if (w.source === "area") {
-      $("#wktitle").textContent = `Dia mais barato para abastecer · num raio de ${nf(a.radius_km, 0)} km`;
-      $("#wkhint").textContent = `Preço médio dos ${a.stations} postos à sua volta, dia a dia, face à média de cada semana (${a.days_covered} dias de histórico).`;
+      $("#wktitle").textContent = `Dia mais barato para abastecer · ${short}`;
+      $("#wkhint").textContent = a.scope === "posto"
+        ? `Preço deste posto, dia a dia, face à média de cada semana (${a.days_covered} dias de histórico).`
+        : `Preço médio dos ${a.stations} postos ${where}, dia a dia, face à média de cada semana (${a.days_covered} dias de histórico).`;
     } else if (a) {
-      $("#wktitle").textContent = `Dia mais barato para abastecer · num raio de ${nf(a.radius_km, 0)} km`;
-      $("#wkhint").innerHTML = `Na sua zona (${a.stations} postos) ainda estamos a recolher histórico: <b>${a.days_covered} de ${a.min_days} dias</b>. Até lá mostramos a <b>média nacional</b> (DGEG).`;
+      $("#wktitle").textContent = `Dia mais barato para abastecer · ${short}`;
+      $("#wkhint").innerHTML = `${esc(cap(where))}${a.scope === "posto" ? "" : ` (${a.stations} postos)`} ainda estamos a recolher histórico: <b>${a.days_covered} de ${a.min_days} dias</b>. Até lá mostramos a <b>média nacional</b> (DGEG).`;
     } else {
       $("#wktitle").textContent = "Dia mais barato para abastecer · Portugal";
       $("#wkhint").textContent = "Média nacional oficial (DGEG). Use a sua localização para ver o resultado para a sua zona.";
@@ -715,7 +733,7 @@
         <span class="wkname">${esc(cap(d.name))}${d.dow === w.cheapest.dow ? " 💚" : d.dow === w.dearest.dow ? " 🔺" : ""}</span>
         <span class="wktrack"><span class="wkbar" data-v="${d.dev_cents}"></span></span>
         <span class="wkval">${fmtCents(d.dev_cents / 100, true, 2)}</span></div>`).join("")
-      + `<p class="wknote"><b>${esc(cap(w.cheapest.name))}</b> tem sido o dia mais barato para abastecer ${esc(state.fuelNames[state.fuel]?.toLowerCase() || "")} ${w.source === "area" ? "na sua zona" : "em Portugal"}; ${esc(w.dearest.name)} o mais caro. Em Portugal os preços costumam mudar à segunda-feira.</p>`;
+      + `<p class="wknote"><b>${esc(cap(w.cheapest.name))}</b> tem sido o dia mais barato para abastecer ${esc(state.fuelNames[state.fuel]?.toLowerCase() || "")} ${w.source === "area" ? esc(where) : "em Portugal"};${esc(w.dearest.name)} o mais caro. Em Portugal os preços costumam mudar à segunda-feira.</p>`;
     box.querySelectorAll(".wkbar").forEach((b) => {
       const v = +b.dataset.v, w2 = Math.abs(v) / maxAbs * 50;
       b.style.width = w2 + "%";
@@ -1067,7 +1085,6 @@
   }
 
   // --- ao lado do mapa: freguesias e postos do distrito selecionado
-  const dp = { key: null, rows: [], name: "", freg: null, station: null };
   async function loadDistPick() {
     const code = state.selDistrito, key = code ? `${code}:${state.fuel}` : null;
     if (key === dp.key) return;
@@ -1123,7 +1140,11 @@
       li.addEventListener("click", () => fn(li));
       li.addEventListener("keydown", (e) => { if (e.key === "Enter") fn(li); });
     });
-    bind("#dpfreg", (li) => { dp.freg = li.dataset.freg || null; renderDistPick(); $("#dppostos").scrollTop = 0; });
+    bind("#dpfreg", (li) => {
+      dp.freg = li.dataset.freg || null; dp.station = null;
+      renderDistPick(); $("#dppostos").scrollTop = 0;
+      reloadWeekday();
+    });
     bind("#dppostos", (li) => pickStation(+li.dataset.id));
   }
 
@@ -1191,7 +1212,8 @@
       choroMe = L.circleMarker([state.lat, state.lon], { radius: 6, color: "#fff", weight: 2, fillColor: cssVar("--me"), fillOpacity: 1, interactive: false }).addTo(choroMap);
     }
     const leg = $("#choroleg");
-    leg.innerHTML = `<span>Mais barato</span>` + ramp.map((c, i) => `<span class="sw" title="${fmtPrice(lo + step * i)} – ${fmtPrice(lo + step * (i + 1))}"><i></i>${nf(conv(lo + step * i), 3)}</span>`).join("") + `<span>Mais caro</span>`;
+    const ico = (id, cls, label) => `<svg class="i legico ${cls}" role="img" aria-label="${label}"><title>${label}</title><use href="#${id}"/></svg>`;
+    leg.innerHTML = ico("i-down", "p-cheap", "Mais barato") + ramp.map((c, i) => `<span class="sw" title="${fmtPrice(lo + step * i)} – ${fmtPrice(lo + step * (i + 1))}"><i></i>${nf(conv(lo + step * i), 3)}</span>`).join("") + ico("i-up", "p-dear", "Mais caro");
     leg.querySelectorAll(".sw i").forEach((el, i) => { el.style.background = ramp[i]; });
   }
 
