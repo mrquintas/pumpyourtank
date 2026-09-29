@@ -483,6 +483,7 @@
     try {
       const loc = await api("locate", { lat: lat.toFixed(5), lon: lon.toFixed(5) });
       state.lat = lat; state.lon = lon; state.loc = loc;
+      state.selDistrito = loc.distrito_code;
       store.set("loc", { lat, lon });
       const html = `📍 <b>${esc(loc.freguesia)}</b>, ${esc(loc.concelho)} (${esc(loc.distrito)})`;
       $("#locinfo").innerHTML = html; $("#slocinfo").innerHTML = html;
@@ -680,7 +681,7 @@
     const seq = ++statsSeq;
     try {
       const [ov] = await Promise.all([
-        api("stats/overview", { fuel: state.fuel, lat: state.lat, lon: state.lon, radius_km: state.radius }),
+        api("stats/overview", { fuel: state.fuel, lat: state.lat, lon: state.lon, radius_km: state.radius, distrito: state.selDistrito }),
         loadBrent(), loadOfficial(), loadWeekday(),
       ]);
       if (seq !== statsSeq) return;
@@ -751,9 +752,19 @@
 
     renderInsights();
     renderTops(st, unit);
-    $("#sdistritos").innerHTML = strip(st.by_distrito, state.loc?.distrito_code, unit);
-    $("#sdistritoshint").textContent = "Preço médio, do mais barato para o mais caro" + (state.loc ? " · o seu distrito está destacado." : ".");
-    $("#sbrands").innerHTML = strip(st.by_brand, null, unit);
+    $("#sdistritos").innerHTML = strip(st.by_distrito, state.selDistrito, unit);
+    $("#sdistritoshint").textContent = "Preço médio, do mais barato para o mais caro"
+      + (state.selDistrito ? " · o distrito selecionado está destacado (clique nele no mapa para ver todos)." : ".");
+    const bd = st.by_brand_distrito;
+    if (bd && bd.rows.length) {
+      $("#sbrandstitle").textContent = `Preço médio por marca · ${bd.name}`;
+      $("#sbrandshint").textContent = `Marcas com pelo menos 3 postos no distrito de ${bd.name}.`;
+      $("#sbrands").innerHTML = strip(bd.rows, null, unit);
+    } else {
+      $("#sbrandstitle").textContent = "Preço médio por marca · Portugal";
+      $("#sbrandshint").textContent = "Marcas com pelo menos 10 postos. Clique num distrito no mapa para ver só esse distrito.";
+      $("#sbrands").innerHTML = strip(st.by_brand, null, unit);
+    }
     const concList = (rows, cls) => `<ol class="toplist">${rows.map((c) => `<li><div><div class="tname">${esc(c.name)}</div><div class="tsub">${esc(c.distrito)} · ${c.stations} postos</div></div><span class="tp ${cls}">${fmtPrice(c.avg_price, unit)}</span></li>`).join("")}</ol>`;
     $("#sconcelhos").innerHTML = `<div class="two"><div><h4>Mais baratos</h4>${concList(st.concelhos_cheapest, "p-cheap")}</div>
       <div><h4>Mais caros</h4>${concList(st.concelhos_dearest, "p-dear")}</div></div>`;
@@ -1044,7 +1055,7 @@
     const vals = rows.map((r) => +r.avg_price);
     const lo = Math.min(...vals), hi = Math.max(...vals), step = (hi - lo) / ramp.length || 1;
     const bin = (v) => Math.min(ramp.length - 1, Math.floor((v - lo) / step));
-    const mine = state.loc?.distrito_code;
+    const mine = state.selDistrito;
     if (choroLayer) choroMap.removeLayer(choroLayer);
     choroLayer = L.geoJSON({ type: "FeatureCollection", features: distritos.map((d) => ({
       type: "Feature", properties: { code: d.code, name: d.name }, geometry: d.geometry })) }, {
@@ -1063,7 +1074,11 @@
           : `<b>${esc(f.properties.name)}</b><br>Sem dados`, { sticky: true, className: "chorotip" });
         layer.on("mouseover", () => layer.setStyle({ weight: 2.5, color: cssVar("--text") }));
         layer.on("mouseout", () => choroLayer.resetStyle(layer));
-        layer.on("click", (e) => setLocation(e.latlng.lat, e.latlng.lng, "mapa"));
+        // clicar no distrito já selecionado limpa a seleção e volta a mostrar o país todo
+        layer.on("click", (e) => {
+          if (f.properties.code === state.selDistrito) { state.selDistrito = null; loadStats(); }
+          else setLocation(e.latlng.lat, e.latlng.lng, "mapa");
+        });
       },
     }).addTo(choroMap);
     const fit = () => { choroMap.invalidateSize(); choroMap.fitBounds(choroLayer.getBounds(), { padding: [8, 8], animate: false }); };
