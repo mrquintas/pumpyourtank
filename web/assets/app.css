@@ -384,9 +384,10 @@ select:focus-visible, input:focus-visible, button:focus-visible { outline: 2px s
 .seg button:disabled { opacity: .45; cursor: not-allowed; }
 /* ficha ao lado do "Raio": fica com a altura da linha e faz scroll por dentro */
 .tstation { display: flex; flex-direction: column; min-height: 420px; overflow: hidden; }
-.tstation .tsscroll { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.dpstation .tsscroll { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 /* ✕ dentro da área com scroll: fixo no topo, à direita, antes da barra de scroll; o título contorna-o */
-.tstation .close { position: sticky; top: 0; float: right; margin: 0 4px 4px 8px; z-index: 2; }
+.dpstation .close { position: sticky; top: 0; float: right; margin: 0 4px 4px 8px; z-index: 2; }
+.dpstation .close[hidden] { display: none; }
 .toplist li.on { background: var(--accent-soft); border-radius: 8px; box-shadow: inset 3px 0 0 var(--accent); }
 .dpstation #dpsbody > h3:first-child, .dpstation #tsbody > h3:first-child { margin: 0 0 2px; font-size: 1rem; }   /* título do cartão vazio, igual aos outros */
 .dpstation h2 { margin: 0 0 2px; font-size: 1.12rem; line-height: 1.25; }
@@ -414,7 +415,7 @@ select:focus-visible, input:focus-visible, button:focus-visible { outline: 2px s
 .exgrid > .sbox[hidden] { display: none; }
 .exgrid > #chorobox > *, .exgrid > #rankbox > * { flex-shrink: 0; }   /* medidos pelo conteúdo: não encolher */
 .exgrid > #brandsbox { grid-column: -2 / -1; }   /* marcas sempre na última coluna, à direita */
-.exgrid #sbrands, .exgrid #dpsbody { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.exgrid #sbrands { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .exgrid .dplist { min-height: 0; }
 /* a linha destacada (.me) usa margem negativa de 6px: dar-lhe folga dentro da área com scroll, sem scroll horizontal */
 .exgrid #sbrands { overflow-x: hidden; padding-inline: 6px; margin-inline: -6px; }

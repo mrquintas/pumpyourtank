@@ -1264,6 +1264,7 @@
     bind("#dpfreg", (li) => selectFreg(li.dataset.freg));
     bind("#dppostos", (li) => pickStation(+li.dataset.id));
     renderChoroLegend();
+    drawChoroDetail().catch((e) => console.error("mapa de Portugal:", e));
     drawDistMap().catch((e) => console.error("mapa do distrito:", e));
   }
 
@@ -1326,6 +1327,48 @@
       + `<span class="legstats">${prices.length} postos · mín. ${fmtPrice(q.lo)} · média ${fmtPrice(avg)} · máx. ${fmtPrice(Math.max(...prices))}</span>`;
     leg.querySelectorAll(".sw i").forEach((el, i) => { el.style.background = PRICE_RAMP[i]; });
   }
+  // --- camadas partilhadas pelo mapa do distrito e pelo mapa de Portugal (com zoom ao distrito)
+  // freguesias clicáveis do distrito
+  function fregLayer(fshapes, pane) {
+    const layer = L.geoJSON({ type: "FeatureCollection", features: fshapes.map((f) => ({
+      type: "Feature", properties: { code: f.code, name: f.name, concelho: f.concelho }, geometry: f.geometry })) }, {
+      pane, style: fregStyle,
+      onEachFeature: (f, l) => {
+        l.bindTooltip(() => {
+          const n = dp.rows.filter((r) => r.dicofre === f.properties.code && brandOk(r)).length;
+          return `<b>${esc(f.properties.name)}</b><br>${esc(f.properties.concelho)} · ${n} ${n === 1 ? "posto" : "postos"}`;
+        }, { sticky: true, className: "stip" });
+        l.on("mouseover", () => { if (f.properties.code !== dp.freg) l.setStyle({ weight: 1.6, opacity: 1, color: cssVar("--accent") }); });
+        l.on("mouseout", () => layer.resetStyle(l));
+        l.on("click", () => selectFreg(f.properties.code === dp.freg ? null : f.properties.code));
+      },
+    });
+    return layer;
+  }
+  // postos com a cor do preço relativo no distrito (sextis); o escolhido a azul, por cima.
+  // `fadeMore(r)` esbate postos além dos de outra freguesia/marca. Devolve o posto escolhido.
+  function drawStationDots(group, fadeMore = () => false, pane) {
+    group.clearLayers();
+    const q = sextiles(dp.rows.map((r) => r.price));
+    const color = (p) => { if (p == null || !q) return cssVar("--muted"); let i = 0; while (i < 5 && p > q.th[i]) i++; return PRICE_RAMP[i]; };
+    const unit = state.fuelUnits[state.fuel], stroke = cssVar("--card");
+    const paneOpt = pane ? { pane } : {};   // sem pane: o por omissão do Leaflet
+    const tip = (r) => `<b>${esc(r.name)}</b><br>${esc(r.locality || "")} · <b>${fmtPrice(r.price, unit)}</b>`;
+    let sel = null;
+    for (const r of dp.rows) {
+      if (r.id === dp.station) { sel = r; continue; }
+      const faded = (dp.freg && r.dicofre !== dp.freg) || !brandOk(r) || fadeMore(r);
+      L.circleMarker([r.lat, r.lon], { ...paneOpt, radius: 5, weight: 1, color: stroke, fillColor: color(r.price == null ? null : +r.price),
+        fillOpacity: faded ? 0.25 : 0.95, opacity: faded ? 0.3 : 1 })
+        .bindTooltip(tip(r), { className: "stip", direction: "top", offset: [0, -4] })
+        .on("click", () => pickStation(r.id)).addTo(group);
+    }
+    if (sel) {
+      L.circleMarker([sel.lat, sel.lon], { ...paneOpt, radius: 9, weight: 3, color: "#fff", fillColor: cssVar("--me"), fillOpacity: 1 })
+        .bindTooltip(tip(sel), { className: "stip", direction: "top", offset: [0, -8] }).addTo(group);
+    }
+    return sel;
+  }
   const sextiles = (vals) => {
     const p = vals.filter((v) => v != null).map(Number).sort((a, b) => a - b), n = p.length;
     return n ? { lo: p[0], th: [1, 2, 3, 4, 5].map((k) => p[Math.min(n - 1, Math.floor(k * n / 6))]) } : null;
@@ -1387,19 +1430,7 @@
     if (!dm.map || dm.map.getContainer() !== el || state.selDistrito !== code) return;
     if (dm.fregCode !== code && fshapes.length) {
       dm.freg?.remove();
-      dm.freg = L.geoJSON({ type: "FeatureCollection", features: fshapes.map((f) => ({
-        type: "Feature", properties: { code: f.code, name: f.name, concelho: f.concelho }, geometry: f.geometry })) }, {
-        pane: "fregs", style: fregStyle,
-        onEachFeature: (f, layer) => {
-          layer.bindTooltip(() => {
-            const n = dp.rows.filter((r) => r.dicofre === f.properties.code && brandOk(r)).length;
-            return `<b>${esc(f.properties.name)}</b><br>${esc(f.properties.concelho)} · ${n} ${n === 1 ? "posto" : "postos"}`;
-          }, { sticky: true, className: "stip" });
-          layer.on("mouseover", () => { if (f.properties.code !== dp.freg) layer.setStyle({ weight: 1.6, opacity: 1, color: cssVar("--accent") }); });
-          layer.on("mouseout", () => dm.freg?.resetStyle(layer));
-          layer.on("click", () => selectFreg(f.properties.code === dp.freg ? null : f.properties.code));
-        },
-      }).addTo(dm.map);
+      dm.freg = fregLayer(fshapes, "fregs").addTo(dm.map);
       dm.fregCode = code; dm.zoomFreg = undefined;
     }
     dm.freg?.setStyle(fregStyle);
@@ -1415,27 +1446,9 @@
     $("#dmaptitle").textContent = raio ? `Raio · ${state.radius} km` : `Distrito · ${name}`;
     dm.dots.clearLayers();
     if (!dpReady()) return;
-    // cores pelo preço relativo dentro do distrito (sextis), como no mapa principal (legenda no mapa de Portugal)
-    const q = sextiles(dp.rows.map((r) => r.price));
-    const color = (p) => { if (p == null || !q) return cssVar("--muted"); let i = 0; while (i < 5 && p > q.th[i]) i++; return PRICE_RAMP[i]; };
-    const unit = state.fuelUnits[state.fuel], stroke = cssVar("--card");
-    let sel = null;
     // quantos postos da área estão dentro do círculo (só esbate pelo raio se o círculo apanhar algum)
     const inRaio = hasLoc && !raio ? dp.rows.filter((r) => brandOk(r) && distKm(r) <= state.radius).length : 0;
-    for (const r of dp.rows) {
-      if (r.id === dp.station) { sel = r; continue; }
-      // esbatidos: fora da freguesia/marca escolhida ou, no modo distrito, fora do círculo do raio
-      const faded = (dp.freg && r.dicofre !== dp.freg) || !brandOk(r) || (inRaio > 0 && distKm(r) > state.radius);
-      L.circleMarker([r.lat, r.lon], { radius: 5, weight: 1, color: stroke, fillColor: color(r.price == null ? null : +r.price),
-        fillOpacity: faded ? 0.25 : 0.95, opacity: faded ? 0.3 : 1 })
-        .bindTooltip(`<b>${esc(r.name)}</b><br>${esc(r.locality || "")} · <b>${fmtPrice(r.price, unit)}</b>`, { className: "stip", direction: "top", offset: [0, -4] })
-        .on("click", () => pickStation(r.id)).addTo(dm.dots);
-    }
-    if (sel) {   // posto escolhido: por cima de todos, com a cor da localização
-      L.circleMarker([sel.lat, sel.lon], { radius: 9, weight: 3, color: "#fff", fillColor: cssVar("--me"), fillOpacity: 1 })
-        .bindTooltip(`<b>${esc(sel.name)}</b><br>${esc(sel.locality || "")} · <b>${fmtPrice(sel.price, unit)}</b>`, { className: "stip", direction: "top", offset: [0, -8] })
-        .addTo(dm.dots);
-    }
+    const sel = drawStationDots(dm.dots, (r) => inRaio > 0 && distKm(r) > state.radius);
     $("#dmaphint").textContent = `${dp.rows.filter(brandOk).length} postos${dp.brand ? " " + dp.brand : ""}`
       + (inRaio > 0 ? ` (${inRaio} a menos de ${state.radius} km)` : "")
       + (dp.freg ? ` · freguesia de ${dp.fregName} em destaque` : "")
@@ -1467,10 +1480,44 @@
 
   // --- mapa coroplético por distrito
   let choroMap = null, choroLayer = null, choroMe = null, choroFitCode;
-  function choroBounds() {   // o distrito escolhido, ou Portugal inteiro
+  function choroBounds() {   // a freguesia escolhida, o distrito escolhido, ou Portugal inteiro
     let b = null;
-    if (state.selDistrito) choroLayer.eachLayer((l) => { if (l.feature.properties.code === state.selDistrito) b = l.getBounds(); });
+    if (state.selDistrito && dp.freg) cd.freg?.eachLayer((l) => { if (l.feature.properties.code === dp.freg) b = l.getBounds(); });
+    if (!b && state.selDistrito) choroLayer.eachLayer((l) => { if (l.feature.properties.code === state.selDistrito) b = l.getBounds(); });
     return b || choroLayer.getBounds();
+  }
+
+  // detalhe do distrito escolhido no mapa de Portugal: freguesias clicáveis e postos com as cores da legenda
+  const cd = { freg: null, fregCode: null, dots: null, zoomFreg: undefined };
+  async function drawChoroDetail() {
+    if (!choroMap || !choroLayer) return;
+    if (!cd.dots) {
+      choroMap.createPane("cfregs").style.zIndex = 410;   // por cima dos distritos (overlayPane = 400)
+      choroMap.createPane("cdots").style.zIndex = 420;    // postos por cima das freguesias
+      cd.dots = L.layerGroup().addTo(choroMap);
+    }
+    const code = state.selDistrito;
+    if (!code) {
+      cd.freg?.remove();
+      Object.assign(cd, { freg: null, fregCode: null, zoomFreg: undefined });
+      cd.dots.clearLayers();
+      return;
+    }
+    let fshapes = [];
+    try { fshapes = await getFregShapes(code); } catch { /* sem limites: só os postos */ }
+    if (state.selDistrito !== code) return;
+    if (cd.fregCode !== code) {
+      cd.freg?.remove();
+      cd.freg = fshapes.length ? fregLayer(fshapes, "cfregs").addTo(choroMap) : null;
+      cd.fregCode = code; cd.zoomFreg = undefined;
+    }
+    cd.freg?.setStyle(fregStyle);
+    if (dpReady()) drawStationDots(cd.dots, undefined, "cdots"); else cd.dots.clearLayers();
+    if (cd.zoomFreg !== dp.freg) {   // zoom à freguesia escolhida (ou de volta ao distrito)
+      const first = cd.zoomFreg === undefined;
+      cd.zoomFreg = dp.freg;
+      if (!first || dp.freg) choroMap.flyToBounds(choroBounds(), { padding: [12, 12], duration: 0.5 });
+    }
   }
   async function drawChoropleth(rows, unit) {
     const { distritos } = await getShapes();
@@ -1495,7 +1542,8 @@
       style: (f) => {
         const r = byCode[f.properties.code];
         return {
-          fillColor: r ? ramp[bin(+r.avg_price)] : cssVar("--line"), fillOpacity: 1,
+          // o distrito escolhido fica mais claro, para se verem as freguesias e os postos por cima
+          fillColor: r ? ramp[bin(+r.avg_price)] : cssVar("--line"), fillOpacity: f.properties.code === mine ? 0.3 : 1,
           color: f.properties.code === mine ? cssVar("--text") : cssVar("--card"),
           weight: f.properties.code === mine ? 2.5 : 1,
         };
@@ -1534,6 +1582,7 @@
     leg.innerHTML = ico("i-down", "p-cheap", "Mais barato") + ramp.map((c, i) => `<span class="sw" title="${fmtPrice(lo + step * i)} – ${fmtPrice(lo + step * (i + 1))}"><i></i>${nf(conv(lo + step * i), 3)}</span>`).join("") + ico("i-up", "p-dear", "Mais caro");
     leg.querySelectorAll(".sw i").forEach((el, i) => { el.style.background = ramp[i]; });
     renderChoroLegend();   // com distrito escolhido, a legenda passa a mostrar os preços dos postos dele
+    drawChoroDetail().catch((e) => console.error("mapa de Portugal:", e));
   }
 
   // ------------------------------------------------------------ ficha do posto
