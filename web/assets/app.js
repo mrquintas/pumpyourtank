@@ -768,7 +768,7 @@
   function renderTops(st, unit) {
     const LABEL = { pais: "País", distrito: "Distrito", concelho: "Concelho", freguesia: "Freguesia", raio: "Raio" };
     const title = { pais: () => "Portugal", distrito: (a) => a.name, concelho: (a) => a.name, freguesia: (a) => a.name, raio: (a) => a.name };
-    const cards = ["pais", "distrito", "concelho", "freguesia", "raio"].filter((k) => st.tops[k]).map((k) => {
+    const cards = ["raio", "freguesia", "concelho", "pais", "distrito"].filter((k) => st.tops[k]).map((k) => {
       const t = st.tops[k];
       return `<section class="sbox"><h3>${LABEL[k]} · ${esc(title[k](t.area || {}))}</h3>
         <p class="hint">${t.summary.stations} postos · média ${fmtPrice(t.summary.avg_price, unit)}</p>

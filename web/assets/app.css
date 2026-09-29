@@ -200,6 +200,23 @@ select:focus-visible, input:focus-visible, button:focus-visible { outline: 2px s
   -webkit-backdrop-filter: saturate(160%) blur(18px); backdrop-filter: saturate(160%) blur(18px);
 }
 .aclabel { font-size: .68rem; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin-bottom: 8px; }
+.achead { display: flex; align-items: flex-start; gap: 6px; }
+.achead .aclabel { flex: 1; min-width: 0; }
+.acmin {
+  flex: none; width: 24px; height: 24px; margin: -5px -7px 0 0; border: 0; border-radius: 8px; cursor: pointer;
+  background: none; color: var(--muted); display: grid; place-items: center;
+}
+.acmin:hover { color: var(--accent); background: var(--accent-soft); }
+.acmin svg.i { width: 16px; height: 16px; }
+.acicon {
+  margin-top: auto; flex: none; align-self: flex-end; width: 44px; height: 44px; border-radius: 14px; cursor: pointer;
+  display: grid; place-items: center; color: var(--accent);
+  background: var(--glass); border: 1px solid var(--glass-line); box-shadow: var(--shadow);
+  -webkit-backdrop-filter: saturate(160%) blur(18px); backdrop-filter: saturate(160%) blur(18px);
+}
+.acicon:hover { border-color: var(--accent); }
+.acicon svg.i { width: 22px; height: 22px; }
+.acicon[hidden] { display: none; }
 .acscale { display: flex; align-items: center; gap: 8px; font-size: .78rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .acscale .bar { flex: 1; display: flex; gap: 2px; height: 10px; }
 .acscale .bar i { flex: 1; border-radius: 3px; }
@@ -434,7 +451,9 @@ select:focus-visible, input:focus-visible, button:focus-visible { outline: 2px s
   .leftcol .panel .panelhead { display: flex; }
   .leftcol .panel .locline { padding-top: 0; }
   .besttoggle { padding: 9px 12px; font-size: .88rem; }
-  .mapview.panel-open .areacard, .mapview.card-open .areacard { display: none; }
+  .acicon { align-self: flex-start; }
+  .mapview.panel-open .areacard, .mapview.card-open .areacard,
+  .mapview.panel-open .acicon, .mapview.card-open .acicon { display: none; }
   .mapview.card-open .panel { display: none; }
   /* folhas inferiores: opacas e com pega, como nas apps nativas */
   .panel, .stationcard { background: var(--card); -webkit-backdrop-filter: none; backdrop-filter: none; }
