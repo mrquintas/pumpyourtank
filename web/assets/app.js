@@ -1332,9 +1332,7 @@
       ${bigPrice}
       ${s.prices.length ? `<div class="sc-metric" data-wk>A calcular o dia da semana mais barato neste posto…</div>` : ""}
       <div class="actions">
-        <a class="btn primary" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${+s.lat},${+s.lon}">Como chegar</a>
-        <a class="btn" target="_blank" rel="noopener" href="https://www.openstreetmap.org/?mlat=${+s.lat}&mlon=${+s.lon}#map=17/${+s.lat}/${+s.lon}">OpenStreetMap</a>
-      </div>
+        <a class="btn primary" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${+s.lat},${+s.lon}">Como chegar</a>      </div>
       <h3>Preços atuais</h3>
       <div class="tablewrap"><table class="pricetable"><thead><tr><th>Combustível</th><th class="num">Preço</th><th class="num">vs. média</th><th class="num">Atualizado</th></tr></thead>
       <tbody>${prices || `<tr><td colspan="4">Sem preços.</td></tr>`}</tbody></table></div>
