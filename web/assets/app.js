@@ -1163,11 +1163,7 @@
       li.addEventListener("click", () => fn(li));
       li.addEventListener("keydown", (e) => { if (e.key === "Enter") fn(li); });
     });
-    bind("#dpfreg", (li) => {
-      dp.freg = li.dataset.freg || null; dp.station = null;
-      renderDistPick(); $("#dppostos").scrollTop = 0;
-      reloadWeekday();
-    });
+    bind("#dpfreg", (li) => selectFreg(li.dataset.freg));
     bind("#dppostos", (li) => pickStation(+li.dataset.id));
     drawDistMap().catch(() => {});
   }
@@ -1186,7 +1182,28 @@
   }
 
   // --- mapa do distrito selecionado (ao lado do "Raio"), com os postos e o posto escolhido destacado
-  const dm = { map: null, outline: null, dots: null, code: null };
+  const dm = { map: null, outline: null, dots: null, code: null, freg: null, fregCode: null, zoomFreg: undefined };
+  const fregShapeCache = new Map();
+  function getFregShapes(code) {
+    if (!fregShapeCache.has(code)) {
+      fregShapeCache.set(code, api("geo/freguesias-shapes", { distrito: code })
+        .catch((e) => { fregShapeCache.delete(code); throw e; }));
+    }
+    return fregShapeCache.get(code);
+  }
+  const fregStyle = (f) => f.properties.code === dp.freg
+    ? { color: cssVar("--accent"), weight: 2, opacity: 1, fillColor: cssVar("--accent"), fillOpacity: 0.18 }
+    : { color: cssVar("--muted"), weight: 0.6, opacity: 0.6, fillColor: cssVar("--accent"), fillOpacity: 0 };
+
+  // escolher uma freguesia (na lista ou no mapa do distrito); null = todas
+  function selectFreg(code) {
+    dp.freg = code || null; dp.station = null;
+    renderDistPick();
+    const list = $("#dpfreg"), li = list.querySelector("li.sel");
+    if (li && dp.freg) list.scrollTop = li.offsetTop - list.offsetTop - 40; else list.scrollTop = 0;
+    $("#dppostos").scrollTop = 0;
+    reloadWeekday();
+  }
   function distMapCard() {
     if (!state.selDistrito) {
       return `<section class="sbox placeholder"><h3>Mapa do distrito</h3>
@@ -1197,7 +1214,10 @@
 
   async function drawDistMap() {
     const el = $("#dmap");
-    if (dm.map && dm.map.getContainer() !== el) { dm.map.remove(); dm.map = null; dm.outline = null; dm.code = null; }
+    if (dm.map && dm.map.getContainer() !== el) {
+      dm.map.remove();
+      Object.assign(dm, { map: null, outline: null, code: null, freg: null, fregCode: null, zoomFreg: undefined });
+    }
     if (!el) return;
     const code = state.selDistrito;
     if (!dm.map) {
@@ -1206,6 +1226,7 @@
       ESRI(isDark() ? "Canvas/World_Dark_Gray_Base" : "Canvas/World_Light_Gray_Base",
         { maxZoom: 16, attribution: "© Esri, HERE, Garmin, OpenStreetMap" }).addTo(dm.map);
       dm.dots = L.layerGroup().addTo(dm.map);
+      dm.map.createPane("fregs").style.zIndex = 390;   // por baixo dos postos (overlayPane = 400)
       const m = dm.map;
       new ResizeObserver(() => { if (dm.map === m) m.invalidateSize(); }).observe(el);
     }
@@ -1219,6 +1240,35 @@
         dm.map.fitBounds(dm.outline.getBounds(), { padding: [10, 10], animate: false });
       }
       dm.code = code;
+    }
+    // limites das freguesias (clicáveis), por baixo dos postos
+    let fshapes = [];
+    try { fshapes = await getFregShapes(code); } catch { /* sem limites: mostra só os postos */ }
+    if (!dm.map || dm.map.getContainer() !== el || state.selDistrito !== code) return;
+    if (dm.fregCode !== code && fshapes.length) {
+      dm.freg?.remove();
+      dm.freg = L.geoJSON({ type: "FeatureCollection", features: fshapes.map((f) => ({
+        type: "Feature", properties: { code: f.code, name: f.name, concelho: f.concelho }, geometry: f.geometry })) }, {
+        pane: "fregs", style: fregStyle,
+        onEachFeature: (f, layer) => {
+          layer.bindTooltip(() => {
+            const n = dp.rows.filter((r) => r.dicofre === f.properties.code).length;
+            return `<b>${esc(f.properties.name)}</b><br>${esc(f.properties.concelho)} · ${n} ${n === 1 ? "posto" : "postos"}`;
+          }, { sticky: true, className: "stip" });
+          layer.on("mouseover", () => { if (f.properties.code !== dp.freg) layer.setStyle({ weight: 1.6, opacity: 1, color: cssVar("--accent") }); });
+          layer.on("mouseout", () => dm.freg?.resetStyle(layer));
+          layer.on("click", () => selectFreg(f.properties.code === dp.freg ? null : f.properties.code));
+        },
+      }).addTo(dm.map);
+      dm.fregCode = code; dm.zoomFreg = undefined;
+    }
+    dm.freg?.setStyle(fregStyle);
+    if (dm.zoomFreg !== dp.freg) {   // zoom à freguesia escolhida (ou volta ao distrito)
+      dm.zoomFreg = dp.freg;
+      let b = null;
+      if (dp.freg) dm.freg?.eachLayer((l) => { if (l.feature.properties.code === dp.freg) b = l.getBounds(); });
+      b = b || dm.outline?.getBounds();
+      if (b) dm.map.fitBounds(b, { padding: [14, 14], maxZoom: 14 });
     }
     const name = (state.stats?.by_distrito || []).find((d) => d.code === code)?.name || "";
     $("#dmaptitle").textContent = `Distrito · ${name}`;
