@@ -847,8 +847,10 @@
         <p class="hint">Use a sua localização para ver os 5 postos mais baratos num raio de ${state.radius} km.</p>
         <button type="button" class="btn primary" id="sgeo2">Usar a minha localização</button></section>`);
     }
+    cards.splice(1, 0, distMapCard());
     cards.push(`<section class="sbox"><h3>Os 5 mais caros do país</h3><p class="hint">Para evitar.</p>${topList(st.dearest, unit, false)}</section>`);
     $("#tops").innerHTML = cards.join("");
+    drawDistMap().catch(() => {});
     $("#sgeo2")?.addEventListener("click", useGeolocation);
     $("#tops").querySelectorAll(".toplist li[data-id]").forEach((li) => {
       li.addEventListener("click", () => openStation(+li.dataset.id));
@@ -1167,6 +1169,7 @@
       reloadWeekday();
     });
     bind("#dppostos", (li) => pickStation(+li.dataset.id));
+    drawDistMap().catch(() => {});
   }
 
   async function pickStation(id) {
@@ -1180,6 +1183,69 @@
     const addr = [r.address, [r.postal_code, r.locality].filter(Boolean).join(" ")].filter(Boolean).join(", ");
     const html = `📍 <b>${esc(r.name)}</b>${addr ? ", " + esc(addr) : ""}`;
     $("#locinfo").innerHTML = html; $("#slocinfo").innerHTML = html;
+  }
+
+  // --- mapa do distrito selecionado (ao lado do "Raio"), com os postos e o posto escolhido destacado
+  const dm = { map: null, outline: null, dots: null, code: null };
+  function distMapCard() {
+    if (!state.selDistrito) {
+      return `<section class="sbox placeholder"><h3>Mapa do distrito</h3>
+        <p class="hint">Escolha um distrito no mapa ou no ranking acima para o ver aqui, com os postos.</p></section>`;
+    }
+    return `<section class="sbox dmapbox"><h3 id="dmaptitle">Distrito</h3><p class="hint" id="dmaphint">A carregar…</p><div id="dmap" class="dmap"></div></section>`;
+  }
+
+  async function drawDistMap() {
+    const el = $("#dmap");
+    if (dm.map && dm.map.getContainer() !== el) { dm.map.remove(); dm.map = null; dm.outline = null; dm.code = null; }
+    if (!el) return;
+    const code = state.selDistrito;
+    if (!dm.map) {
+      dm.map = L.map(el, { scrollWheelZoom: false, zoomSnap: 0.25 });
+      dm.map.attributionControl.setPrefix(false);
+      ESRI(isDark() ? "Canvas/World_Dark_Gray_Base" : "Canvas/World_Light_Gray_Base",
+        { maxZoom: 16, attribution: "© Esri, HERE, Garmin, OpenStreetMap" }).addTo(dm.map);
+      dm.dots = L.layerGroup().addTo(dm.map);
+      const m = dm.map;
+      new ResizeObserver(() => { if (dm.map === m) m.invalidateSize(); }).observe(el);
+    }
+    const { distritos } = await getShapes();
+    if (!dm.map || dm.map.getContainer() !== el || state.selDistrito !== code) return;
+    if (dm.code !== code) {
+      const d = distritos.find((x) => x.code === code);
+      if (d) {
+        dm.outline = L.geoJSON(d.geometry, { interactive: false,
+          style: { color: cssVar("--accent"), weight: 2, fillColor: cssVar("--accent"), fillOpacity: 0.05 } }).addTo(dm.map);
+        dm.map.fitBounds(dm.outline.getBounds(), { padding: [10, 10], animate: false });
+      }
+      dm.code = code;
+    }
+    const name = (state.stats?.by_distrito || []).find((d) => d.code === code)?.name || "";
+    $("#dmaptitle").textContent = `Distrito · ${name}`;
+    dm.dots.clearLayers();
+    if (dp.key !== `${code}:${state.fuel}` || !dp.rows.length) return;
+    // cores pelo preço relativo dentro do distrito (sextis), como no mapa principal
+    const prices = dp.rows.filter((r) => r.price != null).map((r) => +r.price).sort((a, b) => a - b);
+    const n = prices.length;
+    const th = [1, 2, 3, 4, 5].map((k) => prices[Math.min(n - 1, Math.floor(k * n / 6))]);
+    const color = (p) => { if (p == null || !n) return cssVar("--muted"); let i = 0; while (i < 5 && p > th[i]) i++; return PRICE_RAMP[i]; };
+    const unit = state.fuelUnits[state.fuel], stroke = cssVar("--card");
+    let sel = null;
+    for (const r of dp.rows) {
+      if (r.id === dp.station) { sel = r; continue; }
+      const faded = dp.freg && r.dicofre !== dp.freg;
+      L.circleMarker([r.lat, r.lon], { radius: 5, weight: 1, color: stroke, fillColor: color(r.price == null ? null : +r.price),
+        fillOpacity: faded ? 0.25 : 0.95, opacity: faded ? 0.3 : 1 })
+        .bindTooltip(`<b>${esc(r.name)}</b><br>${esc(r.locality || "")} · <b>${fmtPrice(r.price, unit)}</b>`, { className: "stip", direction: "top", offset: [0, -4] })
+        .on("click", () => pickStation(r.id)).addTo(dm.dots);
+    }
+    if (sel) {   // posto escolhido: por cima de todos, com a cor da localização
+      L.circleMarker([sel.lat, sel.lon], { radius: 9, weight: 3, color: "#fff", fillColor: cssVar("--me"), fillOpacity: 1 })
+        .bindTooltip(`<b>${esc(sel.name)}</b><br>${esc(sel.locality || "")} · <b>${fmtPrice(sel.price, unit)}</b>`, { className: "stip", direction: "top", offset: [0, -8] })
+        .addTo(dm.dots);
+    }
+    $("#dmaphint").textContent = `${dp.rows.length} postos${dp.freg ? ` · freguesia de ${dp.fregName} em destaque` : ""}`
+      + (sel ? ` · selecionado: ${sel.name}` : " · clique num posto para o escolher");
   }
 
   // ficha do posto escolhido, num cartão ao lado da lista de postos
