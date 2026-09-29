@@ -31,7 +31,7 @@
   let panelSeq = 0, statsSeq = 0;
   const charts = {};
   // estatísticas: freguesias e postos do distrito selecionado (filtro distrito → freguesia → posto)
-  const dp = { key: null, rows: [], name: "", freg: null, fregName: "", station: null };
+  const dp = { key: null, rows: [], name: "", freg: null, fregName: "", station: null, sort: "price" };
 
   // ------------------------------------------------------------ utilitários
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => (
@@ -382,6 +382,10 @@
     }));
     $$("#wkrange button").forEach((b) => b.addEventListener("click", async () => {
       state.wkDays = +b.dataset.days; segActive("#wkrange", b); await loadWeekday(); renderWeekday();
+    }));
+    $$("#dpsort button").forEach((b) => b.addEventListener("click", () => {
+      dp.sort = b.dataset.sort; segActive("#dpsort", b);
+      if (dp.rows.length) { renderDistPick(); $("#dppostos").scrollTop = 0; }
     }));
     $("#iprev").addEventListener("click", () => showInsight(state.insightIdx - 1, true));
     $("#inext").addEventListener("click", () => showInsight(state.insightIdx + 1, true));
@@ -826,15 +830,16 @@
   function renderTops(st, unit) {
     const LABEL = { pais: "País", distrito: "Distrito", concelho: "Concelho", freguesia: "Freguesia", raio: "Raio" };
     const title = { pais: () => "Portugal", distrito: (a) => a.name, concelho: (a) => a.name, freguesia: (a) => a.name, raio: (a) => a.name };
-    const cards = ["raio", "freguesia", "concelho", "pais", "distrito"].filter((k) => st.tops[k]).map((k) => {
+    // distrito/concelho/freguesia ficam a cargo de "Explorar por distrito"
+    const cards = ["raio", "pais"].filter((k) => st.tops[k]).map((k) => {
       const t = st.tops[k];
       return `<section class="sbox"><h3>${LABEL[k]} · ${esc(title[k](t.area || {}))}</h3>
         <p class="hint">${t.summary.stations} postos · média ${fmtPrice(t.summary.avg_price, unit)}</p>
         ${topList(t.results, unit, k !== "pais")}</section>`;
     });
-    if (!st.tops.distrito) {
-      cards.push(`<section class="sbox placeholder"><h3>Distrito · Concelho · Freguesia · Raio</h3>
-        <p class="hint">Use a sua localização ou clique num distrito no mapa acima para ver também os 5 mais baratos do seu distrito, concelho, freguesia e num raio de ${state.radius} km.</p>
+    if (!st.tops.raio) {
+      cards.unshift(`<section class="sbox placeholder"><h3>Raio · ${state.radius} km</h3>
+        <p class="hint">Use a sua localização para ver os 5 postos mais baratos num raio de ${state.radius} km.</p>
         <button type="button" class="btn primary" id="sgeo2">Usar a minha localização</button></section>`);
     }
     cards.push(`<section class="sbox"><h3>Os 5 mais caros do país</h3><p class="hint">Para evitar.</p>${topList(st.dearest, unit, false)}</section>`);
@@ -1132,6 +1137,10 @@
     if (!dp.station) $("#dpstation").hidden = true;
     renderBrands();
     const postos = dp.rows.filter((r) => !dp.freg || r.dicofre === dp.freg);
+    if (dp.sort === "price") {   // a API devolve por localidade; sem preço vai para o fim
+      postos.sort((a, b) => (a.price == null) - (b.price == null) || (+a.price || 0) - (+b.price || 0)
+        || (a.locality || "").localeCompare(b.locality || "", "pt"));
+    }
     $("#dpptitle").textContent = `Postos · ${dp.freg ? dp.fregName : dp.name}`;
     $("#dpphint").textContent = `${postos.length} postos. Escolha um para o usar como a sua localização.`;
     $("#dppostos").innerHTML = postos.length

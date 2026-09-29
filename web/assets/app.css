@@ -366,8 +366,16 @@ select:focus-visible, input:focus-visible, button:focus-visible { outline: 2px s
 .sc-metric { margin-top: 8px; padding: 8px 10px; border-radius: 10px; background: var(--accent-soft); font-size: .84rem; }
 .locbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; background: var(--card) var(--card-sheen); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; box-shadow: var(--shadow); }
 .locbar .range { flex: 1; min-width: 220px; }
-.dplist { list-style: none; margin: 0; padding: 0; max-height: 380px; overflow-y: auto; overscroll-behavior: contain; }
+/* as listas ocupam a altura toda do cartão; a altura da linha vem do mapa/ranking (flex-basis 0) */
+.dpbox { display: flex; flex-direction: column; }
+.dplist { list-style: none; margin: 0; padding: 0; flex: 1 1 0; min-height: 260px; overflow-y: auto; overscroll-behavior: contain; }
 .dplist[hidden] { display: none; }
+.dpstation h2 { margin: 0 0 2px; font-size: 1.12rem; line-height: 1.25; }
+.dpstation .sub { color: var(--muted); font-size: .82rem; }
+.dpstation h3 { font-size: .88rem; margin: 14px 0 6px; }
+.dpstation .chartbox { height: 170px; }
+.dpstation .pricetable { font-size: .84rem; }
+.dpstation .btn { padding: 7px 12px; font-size: .84rem; }
 .dplist li { display: flex; gap: 8px; align-items: baseline; padding: 6px 8px; border-radius: 8px; cursor: pointer; font-size: .84rem; line-height: 1.25; }
 .dplist li:hover { background: var(--accent-soft); }
 .dplist li.sel { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
@@ -377,7 +385,7 @@ select:focus-visible, input:focus-visible, button:focus-visible { outline: 2px s
 .dplist .dpsub { display: block; font-size: .74rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dplist .dpval { flex: none; font-weight: 700; font-variant-numeric: tabular-nums; font-size: .8rem; }
 .dplist .dpval.n { color: var(--muted); font-weight: 600; }
-@media (max-width: 520px) { .dplist { max-height: 260px; } }
+@media (max-width: 800px) { .dplist { flex: none; height: 300px; min-height: 0; } }
 .toplist { list-style: none; margin: 0; padding: 0; }
 .toplist li { display: grid; grid-template-columns: 22px 1fr auto; gap: 8px; align-items: center; padding: 7px 2px; border-top: 1px solid var(--line); cursor: pointer; }
 .toplist li:first-child { border-top: 0; }
