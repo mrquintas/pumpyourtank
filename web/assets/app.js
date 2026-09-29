@@ -1039,17 +1039,19 @@
   }
 
   // --- ao lado do mapa: freguesias e postos do distrito selecionado
-  const dp = { key: null, rows: [], freg: null, station: null };
+  const dp = { key: null, rows: [], name: "", freg: null, station: null };
   async function loadDistPick() {
     const code = state.selDistrito, key = code ? `${code}:${state.fuel}` : null;
     if (key === dp.key) return;
     if (dp.key?.slice(0, 2) !== code) { dp.freg = null; dp.station = null; }
     dp.key = key;
     if (!code) {
-      dp.rows = [];
-      $("#dptitle").textContent = "Freguesias e postos";
-      $("#dphint").textContent = "Clique num distrito no mapa para ver as freguesias e os postos.";
-      $("#dpgrid").hidden = true;
+      dp.rows = []; dp.name = "";
+      $("#dptitle").textContent = "Freguesias";
+      $("#dphint").textContent = "Clique num distrito no mapa para ver as freguesias.";
+      $("#dpptitle").textContent = "Postos";
+      $("#dpphint").textContent = "Escolha um distrito e uma freguesia para ver os postos.";
+      $("#dpfreg").hidden = true; $("#dppostos").hidden = true;
       return;
     }
     $("#dphint").textContent = "A carregar…";
@@ -1057,10 +1059,10 @@
       const rows = await api("stats/distrito-postos", { distrito: code, fuel: state.fuel });
       if (dp.key !== key) return;
       dp.rows = rows;
-      const name = (state.stats?.by_distrito || []).find((d) => d.code === code)?.name || "";
-      $("#dptitle").textContent = `Freguesias e postos${name ? " · " + name : ""}`;
-      $("#dphint").textContent = `${rows.length} postos. Escolha uma freguesia e depois um posto para o usar como a sua localização.`;
-      $("#dpgrid").hidden = false;
+      dp.name = (state.stats?.by_distrito || []).find((d) => d.code === code)?.name || "";
+      $("#dptitle").textContent = `Freguesias${dp.name ? " · " + dp.name : ""}`;
+      $("#dphint").textContent = "Escolha uma freguesia para filtrar os postos.";
+      $("#dpfreg").hidden = false; $("#dppostos").hidden = false;
       renderDistPick();
     } catch (e) {
       if (dp.key === key) { dp.key = null; $("#dphint").textContent = e.message; }
@@ -1081,6 +1083,8 @@
     $("#dpfreg").innerHTML = item(`data-freg=""`, !dp.freg, "Todas as freguesias", "", dp.rows.length, "n")
       + fl.map((f) => item(`data-freg="${f.code}"`, f.code === dp.freg, f.name, f.concelho, f.n, "n")).join("");
     const postos = dp.rows.filter((r) => !dp.freg || r.dicofre === dp.freg);
+    $("#dpptitle").textContent = `Postos · ${dp.freg ? fregs.get(dp.freg)?.name : dp.name}`;
+    $("#dpphint").textContent = `${postos.length} postos. Escolha um para o usar como a sua localização.`;
     $("#dppostos").innerHTML = postos.length
       ? postos.map((r) => item(`data-id="${r.id}"`, r.id === dp.station, r.locality || r.freguesia,
           [r.name, r.brand].filter(Boolean).join(" · "), r.price != null ? fmtPrice(r.price, unit) : "—")).join("")
