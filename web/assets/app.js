@@ -753,8 +753,14 @@
     renderInsights();
     renderTops(st, unit);
     $("#sdistritos").innerHTML = strip(st.by_distrito, state.selDistrito, unit);
-    $("#sdistritoshint").textContent = "Preço médio, do mais barato para o mais caro"
-      + (state.selDistrito ? " · o distrito selecionado está destacado (clique nele no mapa para ver todos)." : ".");
+    // escolher o distrito pelo nome: filtra freguesias, postos e marcas (clicar outra vez limpa)
+    $("#sdistritos").querySelectorAll("li[data-code]").forEach((li) => {
+      const go = () => { state.selDistrito = li.dataset.code === state.selDistrito ? null : li.dataset.code; loadStats(); };
+      li.addEventListener("click", go);
+      li.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
+    });
+    $("#sdistritoshint").textContent = "Preço médio, do mais barato para o mais caro. "
+      + (state.selDistrito ? "Clique no distrito destacado para voltar a ver todos." : "Clique num distrito para o selecionar.");
     renderBrands();
     const concList = (rows, cls) => `<ol class="toplist">${rows.map((c) => `<li><div><div class="tname">${esc(c.name)}</div><div class="tsub">${esc(c.distrito)} · ${c.stations} postos</div></div><span class="tp ${cls}">${fmtPrice(c.avg_price, unit)}</span></li>`).join("")}</ol>`;
     $("#sconcelhos").innerHTML = `<div class="two"><div><h4>Mais baratos</h4>${concList(st.concelhos_cheapest, "p-cheap")}</div>
@@ -836,7 +842,7 @@
     const vals = rows.map((r) => +r.avg_price);
     const lo = Math.min(...vals), hi = Math.max(...vals), span = hi - lo || 1;
     return `<div class="strip-axis"><span></span><span><span>${fmtPrice(lo)}</span><span>${fmtPrice(hi)}</span></span><span></span></div>
-      <ul class="strip">${rows.map((r) => `<li class="${r.code && r.code === highlight ? "me" : ""}" title="${esc(r.name)}: média ${fmtPrice(r.avg_price, unit)} · mín. ${fmtPrice(r.min_price, unit)} · ${r.stations} postos">
+      <ul class="strip">${rows.map((r) => `<li class="${r.code && r.code === highlight ? "me" : ""}"${r.code ? ` data-code="${esc(r.code)}" tabindex="0"` : ""} title="${esc(r.name)}: média ${fmtPrice(r.avg_price, unit)} · mín. ${fmtPrice(r.min_price, unit)} · ${r.stations} postos">
         <span class="sname">${esc(r.name)}</span>
         <span class="track"><span class="dot" data-pos="${((+r.avg_price - lo) / span * 100).toFixed(1)}"></span></span>
         <span class="sval">${nf(conv(+r.avg_price), 3)}</span></li>`).join("")}</ul>`;

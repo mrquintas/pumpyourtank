@@ -396,6 +396,8 @@ select:focus-visible, input:focus-visible, button:focus-visible { outline: 2px s
 .leaflet-tooltip.chorotip { font-size: 12px; line-height: 1.35; }
 .strip { list-style: none; margin: 0; padding: 0; }
 .strip li { display: grid; grid-template-columns: minmax(90px, 34%) 1fr 58px; gap: 8px; align-items: center; padding: 3px 0; font-size: .82rem; }
+.strip li[data-code] { cursor: pointer; border-radius: 8px; }
+.strip li[data-code]:hover { background: var(--accent-soft); }
 .strip li.me { background: var(--accent-soft); border-radius: 8px; margin-inline: -6px; padding-inline: 6px; box-shadow: inset 3px 0 0 var(--accent); }
 .strip li.me .sname, .strip li.me .sval { font-weight: 800; color: var(--accent); }
 .strip li.me .dot { width: 14px; height: 14px; margin-left: -7px; top: 1px; }

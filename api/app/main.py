@@ -365,6 +365,22 @@ async def stats_distritos(fuel: FuelId):
     return cached(rows, 600)
 
 
+@app.get("/api/stats/distrito-postos")
+async def distrito_postos(distrito: Annotated[str, Query(pattern=DISTRITO_RE)], fuel: FuelId):
+    """Todos os postos ativos de um distrito, com freguesia e localidade (lista ao lado do mapa)."""
+    rows = await fetch(
+        """SELECT s.id, s.name, s.brand, s.address, s.locality, s.postal_code, s.lat, s.lon,
+                  s.dicofre, f.name AS freguesia, f.concelho, cp.price
+           FROM stations s
+           JOIN freguesias f ON f.dicofre = s.dicofre
+           LEFT JOIN current_prices cp ON cp.station_id = s.id AND cp.fuel_type_id = %(fuel)s
+                                      AND cp.price_date >= now() - interval '30 days'
+           WHERE left(s.dicofre, 2) = %(d)s
+             AND EXISTS (SELECT 1 FROM current_prices x WHERE x.station_id = s.id)
+           ORDER BY s.locality, cp.price NULLS LAST, s.name""", {"d": distrito, "fuel": fuel})
+    return cached(rows, 300)
+
+
 @app.get("/api/stats/overview")
 async def stats_overview(
     fuel: FuelId,
