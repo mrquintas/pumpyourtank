@@ -433,7 +433,10 @@
     $("#dpsclose").addEventListener("click", dropStation);
     $("#xposto").addEventListener("click", dropStation);
     // ✕ ao lado dos títulos: limpar a seleção de cada cartão
-    $("#xdist").addEventListener("click", () => { dp.mode = "distrito"; state.selDistrito = null; loadStats(); });
+    // limpar o distrito (no ranking ou no mapa de Portugal): volta ao zoom do país inteiro
+    const clearDistrito = () => { dp.mode = "distrito"; state.selDistrito = null; loadStats(); };
+    $("#xdist").addEventListener("click", clearDistrito);
+    $("#xmap").addEventListener("click", clearDistrito);
     $("#xfreg").addEventListener("click", () => selectFreg(null));
     $("#xbrand").addEventListener("click", () => selectBrand(null));
     $$("#dpsort button").forEach((b) => b.addEventListener("click", () => {
@@ -839,6 +842,7 @@
       li.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
     });
     $("#xdist").hidden = !state.selDistrito;
+    $("#xmap").hidden = !state.selDistrito;
     $("#sdistritoshint").textContent = "Preço médio, do mais barato para o mais caro. "
       + (state.selDistrito ? "Clique no distrito destacado para voltar a ver todos." : "Clique num distrito para o selecionar.");
     renderBrands();

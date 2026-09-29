@@ -7,9 +7,9 @@
   <meta name="description" content="Mapa dos preços dos combustíveis em Portugal: postos mais baratos perto de si, na sua freguesia, concelho ou distrito, estatísticas e comparação com o preço do petróleo Brent.">
   <meta name="theme-color" content="#0f766e">
   <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
-  <script src="/assets/theme.js?v=20260930061000"></script>
+  <script src="/assets/theme.js?v=20260930062000"></script>
   <link rel="stylesheet" href="/vendor/leaflet.css">
-  <link rel="stylesheet" href="/assets/app.css?v=20260930061000">
+  <link rel="stylesheet" href="/assets/app.css?v=20260930062000">
 </head>
 <body>
   <svg class="sprite" aria-hidden="true">
@@ -230,7 +230,7 @@
       <h2 class="sech">Explorar por distrito</h2>
       <div class="sgrid exgrid" id="exgrid">
         <section class="sbox" id="chorobox">
-          <h3>Preço médio por distrito</h3>
+          <div class="cardhead"><h3>Preço médio por distrito</h3><button type="button" class="iconbtn clearx" id="xmap" hidden aria-label="Voltar a Portugal inteiro" title="Voltar a Portugal inteiro"><svg class="i"><use href="#i-close"/></svg></button></div>
           <p class="hint">Clique num distrito para o usar como a sua zona.</p>
           <div id="choromap" class="choromap" role="img" aria-label="Mapa de Portugal com o preço médio por distrito"></div>
           <div id="choroleg" class="legend"></div>
@@ -308,6 +308,6 @@
 
   <script src="/vendor/leaflet.js"></script>
   <script src="/vendor/chart.umd.min.js"></script>
-  <script src="/assets/app.js?v=20260930061000"></script>
+  <script src="/assets/app.js?v=20260930062000"></script>
 </body>
 </html>
