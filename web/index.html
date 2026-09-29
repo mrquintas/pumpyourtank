@@ -7,9 +7,9 @@
   <meta name="description" content="Mapa dos preços dos combustíveis em Portugal: postos mais baratos perto de si, na sua freguesia, concelho ou distrito, estatísticas e comparação com o preço do petróleo Brent.">
   <meta name="theme-color" content="#0f766e">
   <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
-  <script src="/assets/theme.js?v=20260930054500"></script>
+  <script src="/assets/theme.js?v=20260930060000"></script>
   <link rel="stylesheet" href="/vendor/leaflet.css">
-  <link rel="stylesheet" href="/assets/app.css?v=20260930054500">
+  <link rel="stylesheet" href="/assets/app.css?v=20260930060000">
 </head>
 <body>
   <svg class="sprite" aria-hidden="true">
@@ -236,18 +236,18 @@
           <div id="choroleg" class="legend"></div>
         </section>
         <section class="sbox" id="rankbox">
-          <h3>Ranking dos distritos</h3>
+          <div class="cardhead"><h3>Ranking dos distritos</h3><button type="button" class="clearx" id="xdist" hidden aria-label="Limpar distrito" title="Limpar distrito"><svg class="i"><use href="#i-close"/></svg></button></div>
           <p class="hint" id="sdistritoshint">Preço médio, do mais barato para o mais caro. Clique num distrito para o selecionar.</p>
           <div id="sdistritos"></div>
         </section>
         <section class="sbox dpbox" id="distpick">
-          <h3 id="dptitle">Freguesias</h3>
+          <div class="cardhead"><h3 id="dptitle">Freguesias</h3><button type="button" class="clearx" id="xfreg" hidden aria-label="Voltar a todas as freguesias" title="Voltar a todas as freguesias"><svg class="i"><use href="#i-close"/></svg></button></div>
           <p class="hint" id="dphint">Clique num distrito no mapa para ver as freguesias.</p>
           <ul id="dpfreg" class="dplist" aria-label="Freguesias" hidden></ul>
         </section>
         <section class="sbox dpbox">
           <div class="boxhead">
-            <h3 id="dpptitle">Postos</h3>
+            <div class="cardhead"><h3 id="dpptitle">Postos</h3><button type="button" class="clearx" id="xposto" hidden aria-label="Largar o posto escolhido" title="Largar o posto escolhido"><svg class="i"><use href="#i-close"/></svg></button></div>
             <div class="seg small" id="dpsort" role="group" aria-label="Ordenar postos">
               <button type="button" data-sort="price" class="active">Preço</button>
               <button type="button" data-sort="loc">Localidade</button>
@@ -264,7 +264,7 @@
           </div>
         </section>
         <section class="sbox" id="brandsbox">
-          <h3 id="sbrandstitle">Preço médio por marca</h3>
+          <div class="cardhead"><h3 id="sbrandstitle">Preço médio por marca</h3><button type="button" class="clearx" id="xbrand" hidden aria-label="Limpar marca" title="Limpar marca"><svg class="i"><use href="#i-close"/></svg></button></div>
           <p class="hint" id="sbrandshint">Marcas com pelo menos 10 postos.</p>
           <div id="sbrands"></div>
         </section>
@@ -308,6 +308,6 @@
 
   <script src="/vendor/leaflet.js"></script>
   <script src="/vendor/chart.umd.min.js"></script>
-  <script src="/assets/app.js?v=20260930054500"></script>
+  <script src="/assets/app.js?v=20260930060000"></script>
 </body>
 </html>

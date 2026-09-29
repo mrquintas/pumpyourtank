@@ -378,6 +378,16 @@ select:focus-visible, input:focus-visible, button:focus-visible { outline: 2px s
 .dpbox { display: flex; flex-direction: column; }
 .dplist { list-style: none; margin: 0; padding: 0; flex: 1 1 0; min-height: 260px; overflow-y: auto; overscroll-behavior: contain; }
 .dplist[hidden] { display: none; }
+/* título do cartão + ✕ para limpar a seleção desse cartão (só aparece quando há algo escolhido) */
+.cardhead { display: flex; align-items: center; gap: 8px; min-width: 0; margin-bottom: 2px; }
+.cardhead h3 { margin: 0; min-width: 0; }
+.clearx {
+  flex: none; width: 22px; height: 22px; border-radius: 50%; display: inline-grid; place-items: center; cursor: pointer;
+  border: 1px solid var(--line); background: var(--card); color: var(--muted); padding: 0;
+}
+.clearx:hover { color: var(--accent); border-color: var(--accent); }
+.clearx svg.i { width: 12px; height: 12px; }
+.clearx[hidden] { display: none; }
 /* "Todas as freguesias" fica fixa no topo da lista ao fazer scroll */
 .dplist li[data-freg=""] { position: sticky; top: 0; z-index: 1; background: var(--card); }
 .dplist li[data-freg=""].sel { background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--card); }
