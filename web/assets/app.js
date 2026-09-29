@@ -424,12 +424,18 @@
     };
     const exRO = new ResizeObserver(fitExRow);
     ["#chorobox", "#rankbox", "#sdistritos", "#choromap"].forEach((s) => exRO.observe($(s)));
-    // ✕ da ficha em "Explorar por distrito": larga o posto (a localização mantém-se)
-    $("#dpsclose").addEventListener("click", () => {
+    // ✕ da ficha e do cartão Postos: larga o posto (a localização mantém-se)
+    const dropStation = () => {
       dp.station = null;
       if (dp.rows.length) renderDistPick(); else dpStationEmpty();
       reloadWeekday();
-    });
+    };
+    $("#dpsclose").addEventListener("click", dropStation);
+    $("#xposto").addEventListener("click", dropStation);
+    // ✕ ao lado dos títulos: limpar a seleção de cada cartão
+    $("#xdist").addEventListener("click", () => { dp.mode = "distrito"; state.selDistrito = null; loadStats(); });
+    $("#xfreg").addEventListener("click", () => selectFreg(null));
+    $("#xbrand").addEventListener("click", () => selectBrand(null));
     $$("#dpsort button").forEach((b) => b.addEventListener("click", () => {
       dp.sort = b.dataset.sort; segActive("#dpsort", b);
       if (dp.rows.length) { renderDistPick(); $("#dppostos").scrollTop = 0; }
@@ -832,6 +838,7 @@
       li.addEventListener("click", go);
       li.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
     });
+    $("#xdist").hidden = !state.selDistrito;
     $("#sdistritoshint").textContent = "Preço médio, do mais barato para o mais caro. "
       + (state.selDistrito ? "Clique no distrito destacado para voltar a ver todos." : "Clique num distrito para o selecionar.");
     renderBrands();
@@ -875,6 +882,7 @@
       ? `Todas as marcas com postos em ${where}.`
       : `Marcas com pelo menos ${min} postos${where ? " em " + where : ""}.`)
       + (dp.brand ? ` Filtro: ${dp.brand} (clique de novo para limpar).` : " Clique numa marca para filtrar os postos.");
+    $("#xbrand").hidden = !dp.brand;
     $("#sbrands").innerHTML = strip(rows, null, unit);
     $("#sbrands").querySelectorAll(".dot").forEach((d) => { d.style.left = d.dataset.pos + "%"; });
     // clicar numa marca filtra postos, freguesias e o mapa do distrito
@@ -1200,6 +1208,7 @@
       $("#dpptitle").textContent = "Postos";
       $("#dpphint").textContent = "Escolha um distrito e uma freguesia para ver os postos.";
       $("#dpfreg").hidden = true; $("#dppostos").hidden = true;
+      $("#xfreg").hidden = true; $("#xposto").hidden = true;
       return;
     }
     $("#dphint").textContent = "A carregar…";
@@ -1238,6 +1247,8 @@
     $("#dpfreg").innerHTML = item(`data-freg=""`, !dp.freg, "Todas as freguesias", "", total, "n")
       + fl.map((f) => item(`data-freg="${f.code}"`, f.code === dp.freg, f.name, f.concelho, f.n, "n")).join("");
     dp.fregName = dp.freg ? fregs.get(dp.freg)?.name || "" : "";
+    $("#xfreg").hidden = !dp.freg;
+    $("#xposto").hidden = !dp.station;
     if (!dp.station) dpStationEmpty();
     renderBrands();
     const postos = dp.rows.filter((r) => (!dp.freg || r.dicofre === dp.freg) && brandOk(r));
