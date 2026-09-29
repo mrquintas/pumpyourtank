@@ -383,6 +383,11 @@
     $$("#wkrange button").forEach((b) => b.addEventListener("click", async () => {
       state.wkDays = +b.dataset.days; segActive("#wkrange", b); await loadWeekday(); renderWeekday();
     }));
+    // cartões de "Explorar por distrito" com a altura do cartão do mapa
+    new ResizeObserver(() => {
+      const h = $("#chorobox").offsetHeight;
+      if (h) $("#exgrid").style.setProperty("--exrow", h + "px");
+    }).observe($("#chorobox"));
     $$("#dpsort button").forEach((b) => b.addEventListener("click", () => {
       dp.sort = b.dataset.sort; segActive("#dpsort", b);
       if (dp.rows.length) { renderDistPick(); $("#dppostos").scrollTop = 0; }
