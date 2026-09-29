@@ -755,16 +755,7 @@
     $("#sdistritos").innerHTML = strip(st.by_distrito, state.selDistrito, unit);
     $("#sdistritoshint").textContent = "Preço médio, do mais barato para o mais caro"
       + (state.selDistrito ? " · o distrito selecionado está destacado (clique nele no mapa para ver todos)." : ".");
-    const bd = st.by_brand_distrito;
-    if (bd && bd.rows.length) {
-      $("#sbrandstitle").textContent = `Preço médio por marca · ${bd.name}`;
-      $("#sbrandshint").textContent = `Marcas com pelo menos 3 postos no distrito de ${bd.name}.`;
-      $("#sbrands").innerHTML = strip(bd.rows, null, unit);
-    } else {
-      $("#sbrandstitle").textContent = "Preço médio por marca · Portugal";
-      $("#sbrandshint").textContent = "Marcas com pelo menos 10 postos. Clique num distrito no mapa para ver só esse distrito.";
-      $("#sbrands").innerHTML = strip(st.by_brand, null, unit);
-    }
+    renderBrands();
     const concList = (rows, cls) => `<ol class="toplist">${rows.map((c) => `<li><div><div class="tname">${esc(c.name)}</div><div class="tsub">${esc(c.distrito)} · ${c.stations} postos</div></div><span class="tp ${cls}">${fmtPrice(c.avg_price, unit)}</span></li>`).join("")}</ol>`;
     $("#sconcelhos").innerHTML = `<div class="two"><div><h4>Mais baratos</h4>${concList(st.concelhos_cheapest, "p-cheap")}</div>
       <div><h4>Mais caros</h4>${concList(st.concelhos_dearest, "p-dear")}</div></div>`;
@@ -775,6 +766,37 @@
     renderWeekday();
     drawChoropleth(st.by_distrito, unit).catch(() => {});
     loadDistPick();
+  }
+
+  // Preço médio por marca: acompanha o filtro país → distrito → freguesia
+  function renderBrands() {
+    const st = state.stats;
+    if (!st) return;
+    const unit = state.fuelUnits[state.fuel];
+    let rows, where, min;
+    if (state.selDistrito && dp.key === `${state.selDistrito}:${state.fuel}` && dp.rows.length) {
+      min = dp.freg ? 1 : 3;
+      where = dp.freg ? dp.fregName : dp.name;
+      const g = new Map();
+      for (const r of dp.rows) {
+        if (r.price == null || !r.brand || (dp.freg && r.dicofre !== dp.freg)) continue;
+        const b = g.get(r.brand) || { name: r.brand, stations: 0, sum: 0, min_price: Infinity };
+        b.stations++; b.sum += +r.price; b.min_price = Math.min(b.min_price, +r.price);
+        g.set(r.brand, b);
+      }
+      rows = [...g.values()].filter((b) => b.stations >= min)
+        .map((b) => ({ ...b, avg_price: b.sum / b.stations })).sort((a, b) => a.avg_price - b.avg_price);
+    } else if (state.selDistrito && st.by_brand_distrito) {
+      ({ rows, name: where } = st.by_brand_distrito); min = 3;   // enquanto a lista de postos carrega
+    } else {
+      rows = st.by_brand; where = null; min = 10;
+    }
+    $("#sbrandstitle").textContent = `Preço médio por marca · ${where || "Portugal"}`;
+    $("#sbrandshint").textContent = min === 1
+      ? `Todas as marcas com postos em ${where}.`
+      : `Marcas com pelo menos ${min} postos${where ? " em " + where : ""}.` + (where ? "" : " Clique num distrito no mapa para filtrar.");
+    $("#sbrands").innerHTML = strip(rows, null, unit);
+    $("#sbrands").querySelectorAll(".dot").forEach((d) => { d.style.left = d.dataset.pos + "%"; });
   }
 
   function renderTops(st, unit) {
@@ -1044,9 +1066,9 @@
     const code = state.selDistrito, key = code ? `${code}:${state.fuel}` : null;
     if (key === dp.key) return;
     if (dp.key?.slice(0, 2) !== code) { dp.freg = null; dp.station = null; }
-    dp.key = key;
+    dp.key = key; dp.rows = [];
     if (!code) {
-      dp.rows = []; dp.name = "";
+      dp.name = "";
       $("#dptitle").textContent = "Freguesias";
       $("#dphint").textContent = "Clique num distrito no mapa para ver as freguesias.";
       $("#dpptitle").textContent = "Postos";
@@ -1082,8 +1104,10 @@
         <span class="dpval ${cls}">${val}</span></li>`;
     $("#dpfreg").innerHTML = item(`data-freg=""`, !dp.freg, "Todas as freguesias", "", dp.rows.length, "n")
       + fl.map((f) => item(`data-freg="${f.code}"`, f.code === dp.freg, f.name, f.concelho, f.n, "n")).join("");
+    dp.fregName = dp.freg ? fregs.get(dp.freg)?.name || "" : "";
+    renderBrands();
     const postos = dp.rows.filter((r) => !dp.freg || r.dicofre === dp.freg);
-    $("#dpptitle").textContent = `Postos · ${dp.freg ? fregs.get(dp.freg)?.name : dp.name}`;
+    $("#dpptitle").textContent = `Postos · ${dp.freg ? dp.fregName : dp.name}`;
     $("#dpphint").textContent = `${postos.length} postos. Escolha um para o usar como a sua localização.`;
     $("#dppostos").innerHTML = postos.length
       ? postos.map((r) => item(`data-id="${r.id}"`, r.id === dp.station, r.locality || r.freguesia,
