@@ -33,7 +33,8 @@
   // estatísticas: freguesias e postos do distrito selecionado (filtro distrito → freguesia → posto)
   const dp = { key: null, rows: [], name: "", freg: null, fregName: "", station: null, sort: "price", brand: null, mode: "distrito" };
   const brandOk = (r) => !dp.brand || r.brand === dp.brand;
-  // origem das listas: "raio" (postos à volta da localização, atravessa distritos) ou "distrito"
+  // origem das listas: "distrito". O modo "raio" (postos à volta da localização) está desligado:
+  // o raio só filtra o que está por baixo dele (Onde abastecer). Fica pronto a reativar via dp.mode.
   const raioOn = () => dp.mode === "raio" && state.lat != null;
   function dpSource() {
     if (raioOn()) {
@@ -372,8 +373,7 @@
     $("#radius").addEventListener("change", () => { store.set("radius", state.radius); refreshPanel(); });
     $("#sradius").addEventListener("input", (e) => setRadius(e.target.value));
     $("#sradius").addEventListener("change", () => {
-      store.set("radius", state.radius);
-      if (state.lat != null) dp.mode = "raio";   // mexer no raio: as listas passam a mostrar o que está dentro dele
+      store.set("radius", state.radius);   // o raio só afeta o que está por baixo (Onde abastecer), não as listas
       loadStats();
     });
     $("#seldistrito").addEventListener("change", async (e) => { await loadConcelhos(e.target.value); refreshPanel(); });
@@ -430,12 +430,8 @@
       if (!b || b.classList.contains("active")) return;
       dm.scale = b.dataset.scale; store.set("dmscale", dm.scale);
       segActive("#dmscale", b);
-      drawDistMap().catch(() => {});
+      drawDistMap().catch((e) => console.error("mapa do distrito:", e));
     });
-    $$("#dpmode button").forEach((b) => b.addEventListener("click", () => {
-      if (b.disabled || b.classList.contains("active")) return;
-      dp.mode = b.dataset.mode; loadStats();
-    }));
     $$("#dpsort button").forEach((b) => b.addEventListener("click", () => {
       dp.sort = b.dataset.sort; segActive("#dpsort", b);
       if (dp.rows.length) { renderDistPick(); $("#dppostos").scrollTop = 0; }
@@ -916,13 +912,34 @@
         <p class="hint">Use a sua localização para ver os 5 postos mais baratos num raio de ${state.radius} km.</p>
         <button type="button" class="btn primary" id="sgeo2">Usar a minha localização</button></section>`);
     }
-    cards.unshift(distMapCard());   // mapa do distrito primeiro, para não separar as listas
+    // ficha do posto escolhido no "Raio": num cartão ao lado, em vez da janela
+    if (state.topStation) {
+      cards.push(`<section class="sbox dpstation tstation" aria-label="Informação do posto">
+        <button type="button" class="iconbtn close" id="tsclose" aria-label="Fechar"><svg class="i"><use href="#i-close"/></svg></button>
+        <div id="tsbody"></div></section>`);
+    }
+    // mapa do distrito primeiro. Reaproveita o cartão (e o mapa Leaflet) já existente em vez de o recriar:
+    // recriar um mapa Leaflet cujo contentor saiu do DOM dá erros e faz piscar.
+    const keepMap = (state.selDistrito || raioOn()) ? $("#tops .dmapbox") : null;
+    cards.unshift(keepMap ? `<div id="dmapslot"></div>` : distMapCard());
     $("#tops").innerHTML = cards.join("");
-    drawDistMap().catch(() => {});
+    if (keepMap) $("#dmapslot").replaceWith(keepMap);
+    drawDistMap().catch((e) => console.error("mapa do distrito:", e));
     $("#sgeo2")?.addEventListener("click", useGeolocation);
+    $("#tsclose")?.addEventListener("click", () => { state.topStation = null; renderTops(st, unit); });
+    if (state.topStation) {
+      const id = state.topStation;
+      showStationIn($("#tsbody"), id, () => state.topStation === id);
+    }
     $("#tops").querySelectorAll(".toplist li[data-id]").forEach((li) => {
-      li.addEventListener("click", () => openStation(+li.dataset.id));
-      li.addEventListener("keydown", (e) => { if (e.key === "Enter") openStation(+li.dataset.id); });
+      const go = () => {
+        const id = +li.dataset.id;
+        state.topStation = state.topStation === id ? null : id;   // clicar de novo fecha
+        renderTops(st, unit);
+      };
+      li.classList.toggle("on", +li.dataset.id === state.topStation);
+      li.addEventListener("click", go);
+      li.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
     });
   }
 
@@ -1172,10 +1189,6 @@
   // --- ao lado do mapa: freguesias e postos — do distrito selecionado ou num raio à volta da localização
   async function loadDistPick() {
     const src = dpSource(), key = src?.key ?? null;
-    $$("#dpmode button").forEach((b) => {
-      b.classList.toggle("active", b.dataset.mode === (raioOn() ? "raio" : "distrito"));
-      if (b.dataset.mode === "raio") b.disabled = state.lat == null;
-    });
     if (key === dp.key) return;
     const base = (k) => k?.slice(0, k.lastIndexOf(":"));   // sem o combustível
     if (base(dp.key) !== base(key)) dp.freg = null;   // a freguesia só se mantém se a área não mudou
@@ -1251,7 +1264,7 @@
     });
     bind("#dpfreg", (li) => selectFreg(li.dataset.freg));
     bind("#dppostos", (li) => pickStation(+li.dataset.id));
-    drawDistMap().catch(() => {});
+    drawDistMap().catch((e) => console.error("mapa do distrito:", e));
   }
 
   async function pickStation(id) {
@@ -1313,7 +1326,8 @@
   async function drawDistMap() {
     const el = $("#dmap");
     if (dm.map && dm.map.getContainer() !== el) {
-      dm.map.remove();
+      // o cartão foi redesenhado: o contentor antigo já saiu do DOM e o Leaflet pode falhar ao desmontá-lo
+      try { dm.map.remove(); } catch { /* ignorar: o mapa antigo é descartado de qualquer forma */ }
       Object.assign(dm, { map: null, outline: null, code: null, freg: null, fregCode: null, zoomFreg: undefined,
         circle: null, fitKey: null });
     }
@@ -1389,6 +1403,8 @@
     }
     const name = (state.stats?.by_distrito || []).find((d) => d.code === code)?.name || "";
     $("#dmaptitle").textContent = raio ? `Raio · ${state.radius} km` : `Distrito · ${name}`;
+    const sb = $('#dmscale [data-scale="area"]');   // o cartão é reaproveitado: atualizar o rótulo da escala
+    if (sb) sb.textContent = raio ? "Raio" : "Distrito";
     dm.dots.clearLayers();
     if (!dpReady()) return;
     // cores pelo preço relativo (sextis), como no mapa principal: dentro da área (distrito/raio) ou no país todo
@@ -1406,10 +1422,12 @@
     }
     const unit = state.fuelUnits[state.fuel], stroke = cssVar("--card");
     let sel = null;
+    // quantos postos da área estão dentro do círculo (só esbate pelo raio se o círculo apanhar algum)
+    const inRaio = hasLoc && !raio ? dp.rows.filter((r) => brandOk(r) && distKm(r) <= state.radius).length : 0;
     for (const r of dp.rows) {
       if (r.id === dp.station) { sel = r; continue; }
       // esbatidos: fora da freguesia/marca escolhida ou, no modo distrito, fora do círculo do raio
-      const faded = (dp.freg && r.dicofre !== dp.freg) || !brandOk(r) || (hasLoc && !raio && distKm(r) > state.radius);
+      const faded = (dp.freg && r.dicofre !== dp.freg) || !brandOk(r) || (inRaio > 0 && distKm(r) > state.radius);
       L.circleMarker([r.lat, r.lon], { radius: 5, weight: 1, color: stroke, fillColor: color(r.price == null ? null : +r.price),
         fillOpacity: faded ? 0.25 : 0.95, opacity: faded ? 0.3 : 1 })
         .bindTooltip(`<b>${esc(r.name)}</b><br>${esc(r.locality || "")} · <b>${fmtPrice(r.price, unit)}</b>`, { className: "stip", direction: "top", offset: [0, -4] })
@@ -1420,22 +1438,25 @@
         .bindTooltip(`<b>${esc(sel.name)}</b><br>${esc(sel.locality || "")} · <b>${fmtPrice(sel.price, unit)}</b>`, { className: "stip", direction: "top", offset: [0, -8] })
         .addTo(dm.dots);
     }
-    const inRaio = hasLoc && !raio ? dp.rows.filter((r) => brandOk(r) && distKm(r) <= state.radius).length : null;
     $("#dmaphint").textContent = `${dp.rows.filter(brandOk).length} postos${dp.brand ? " " + dp.brand : ""}`
-      + (inRaio != null ? ` (${inRaio} a menos de ${state.radius} km)` : "")
+      + (inRaio > 0 ? ` (${inRaio} a menos de ${state.radius} km)` : "")
       + (dp.freg ? ` · freguesia de ${dp.fregName} em destaque` : "")
       + (sel ? ` · selecionado: ${sel.name}` : " · clique num posto para o escolher");
   }
 
   // ficha do posto escolhido, num cartão ao lado da lista de postos
-  async function showDpStation(id) {
-    const box = $("#dpstation"), body = $("#dpsbody");
-    box.hidden = false;
+  function showDpStation(id) {
+    $("#dpstation").hidden = false;
+    return showStationIn($("#dpsbody"), id, () => dp.station === id);
+  }
+
+  // ficha do posto (a mesma da janela) dentro de um cartão; `still()` diz se ainda é o posto pedido
+  async function showStationIn(body, id, still) {
     body.innerHTML = `<p class="sub">A carregar…</p>`;
     state.openStationId = id;
     let s;
     try { s = await api(`stations/${id}`); } catch (e) { body.innerHTML = `<p class="error">${esc(e.message)}</p>`; return; }
-    if (dp.station !== id) return;
+    if (!still() || !body.isConnected) return;
     body.innerHTML = stationHTML(s, true);
     wireHistory(body, id, s, 30);
   }
