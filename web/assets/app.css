@@ -388,6 +388,9 @@ select:focus-visible, input:focus-visible, button:focus-visible { outline: 2px s
 .dplist .dpsub { display: block; font-size: .74rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dplist .dpval { flex: none; font-weight: 700; font-variant-numeric: tabular-nums; font-size: .8rem; }
 .dplist .dpval.n { color: var(--muted); font-weight: 600; }
+/* mapa do distrito ao lado do "Raio": ocupa a altura da linha (definida pelo cartão do Raio) */
+.dmapbox { display: flex; flex-direction: column; }
+.dmap { flex: 1 1 0; min-height: 260px; border-radius: 10px; background: var(--card-2); }
 /* "Explorar por distrito": todos os cartões com a altura do cartão do mapa (--exrow, medido em JS) */
 .exgrid { grid-auto-rows: var(--exrow, auto); }
 .exgrid > .sbox { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
