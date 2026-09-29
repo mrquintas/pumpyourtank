@@ -1,0 +1,1253 @@
+/* PumpYourTank — frontend (sem dependências para além de Leaflet e Chart.js) */
+(() => {
+  "use strict";
+
+  const $ = (sel) => document.querySelector(sel);
+  const $$ = (sel) => [...document.querySelectorAll(sel)];
+
+  const DEFAULT_FUEL = 2101; // Gasóleo simples
+  const CHIP_FUELS = [[2101, "Gasóleo"], [3201, "Gasolina 95"], [3405, "Gasolina 98"], [1120, "GPL"]];
+  // Gráfico oficial: cada combustível tem sempre a mesma cor (paleta categórica validada, ordem fixa)
+  const OFF_FUELS = [2101, 3201, 2105, 3205, 3405, 1120, 3400, 2150];
+  const CAT = {
+    light: ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#4a3aa7", "#e34948"],
+    dark: ["#3987e5", "#d95926", "#199e70", "#c98500", "#d55181", "#008300", "#9085e9", "#e66767"],
+  };
+  // Mapa: do mais barato (verde) ao mais caro (vermelho)
+  const PRICE_RAMP = ["#1a9850", "#66bd63", "#a6d96a", "#fdae61", "#f46d43", "#d73027"];
+  const CHORO = { light: ["#d7efeb", "#a6dbd2", "#6fc0b3", "#3a9e91", "#0f766e"], dark: ["#17403b", "#1f5d56", "#2a7d73", "#3aa294", "#6fd6c6"] };
+  const BARREL_L = 158.987;
+  const TANK_L = 50;
+  const PT_CENTER = [39.6, -8.0];
+
+  const state = {
+    view: "mapa", fuel: DEFAULT_FUEL, brand: "", stype: "", scope: "visivel", radius: 10,
+    lat: null, lon: null, loc: null, currency: "EUR", fx: null,
+    fuels: [], fuelUnits: {}, fuelNames: {},
+    mapRows: [], thresholds: null, lastPanel: null,
+    brentMode: "price", brentDays: 365, wkDays: 365, offGroup: "d", offDays: 30, offOn: new Set([2101, 3205]),
+    stats: null, brent: null, official: null, insightIdx: 0,
+  };
+  let panelSeq = 0, statsSeq = 0;
+  const charts = {};
+
+  // ------------------------------------------------------------ utilitários
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => (
+    { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const isDark = () => document.documentElement.dataset.theme === "dark";
+  const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  const usd = () => state.currency === "USD" && state.fx;
+  const sym = () => (usd() ? "$" : "€");
+  const conv = (eur) => (usd() ? eur * state.fx : eur);
+  const nf = (v, dec) => Number(v).toLocaleString("pt-PT", { minimumFractionDigits: dec, maximumFractionDigits: dec });
+
+  const fmtPrice = (p, unit, dec = 3) => p == null || p === "" ? "—"
+    : `${nf(conv(+p), dec)} ${sym()}${unit && unit !== "litro" ? "/" + unit : ""}`;
+  const fmtMoney = (eur) => `${nf(conv(eur), 2)} ${sym()}`;
+  const fmtCents = (eurDelta, signed = true, dec = 1) => {
+    const v = conv(eurDelta) * 100;
+    return `${signed && v > 0 ? "+" : ""}${nf(v, dec)} ${usd() ? "¢" : "cênt."}`;
+  };
+  const cap = (t) => t ? t.charAt(0).toUpperCase() + t.slice(1) : t;
+  const fmtPct = (v) => v == null ? "—" : `${v > 0 ? "+" : ""}${nf(v, 1)}%`;
+  const deltaCls = (v) => v == null || Math.abs(v) < 0.05 ? "delta-flat" : v > 0 ? "delta-up" : "delta-down";
+
+  const parseDate = (s) => s ? new Date(String(s).replace(" ", "T")) : null;
+  const fmtDate = (s, withYear = false) => {
+    const d = parseDate(s);
+    if (!d || isNaN(d)) return "";
+    return d.toLocaleString("pt-PT", { day: "2-digit", month: "2-digit", ...(withYear ? { year: "numeric" } : {}), hour: "2-digit", minute: "2-digit" });
+  };
+  const daysOld = (s) => { const d = parseDate(s); return d ? (Date.now() - d) / 864e5 : 0; };
+  const dayTs = (d) => new Date(d + "T12:00:00").getTime();
+
+  async function api(path, params = {}) {
+    const qs = new URLSearchParams();
+    for (const [k, v] of Object.entries(params)) if (v !== null && v !== undefined && v !== "") qs.set(k, v);
+    const res = await fetch(`/api/${path}${qs.toString() ? "?" + qs : ""}`, { headers: { Accept: "application/json" } });
+    let body = null;
+    try { body = await res.json(); } catch { /* ignore */ }
+    if (!res.ok) throw new Error((body && body.detail) || `Erro ${res.status}`);
+    return body;
+  }
+
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem("pmt." + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+    set(k, v) { try { localStorage.setItem("pmt." + k, JSON.stringify(v)); } catch { /* ignore */ } },
+  };
+  const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
+
+  function fillSelect(sel, items, placeholder, selected) {
+    sel.innerHTML = (placeholder !== null ? `<option value="">${esc(placeholder)}</option>` : "")
+      + items.map((i) => `<option value="${esc(i.value)}"${String(i.value) === String(selected) ? " selected" : ""}>${esc(i.label)}</option>`).join("");
+  }
+
+  function haversineKm(lat1, lon1, lat2, lon2) {
+    const R = 6371, dLat = (lat2 - lat1) * Math.PI / 180, dLon = (lon2 - lon1) * Math.PI / 180;
+    const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLon / 2) ** 2;
+    return 2 * R * Math.asin(Math.sqrt(a));
+  }
+
+  // ------------------------------------------------------------ mapa
+  const PT_BOUNDS = L.latLngBounds([36.85, -9.6], [42.2, -6.15]);
+  const map = L.map("map", {
+    zoomControl: false, minZoom: 6, maxBounds: PT_BOUNDS.pad(0.25), maxBoundsViscosity: 1.0, preferCanvas: true,
+  }).setView(PT_CENTER, 7);
+  map.fitBounds(PT_BOUNDS);
+  L.control.zoom({ position: "topright" }).addTo(map);
+  const renderer = L.canvas({ padding: 0.3 });
+
+  const OSM = "© <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap</a>";
+  const ESRI = (svc, opts = {}) => L.tileLayer(
+    `https://server.arcgisonline.com/ArcGIS/rest/services/${svc}/MapServer/tile/{z}/{y}/{x}`, { maxZoom: 19, ...opts });
+  const baseLayers = {
+    "Cinzento claro": L.layerGroup([
+      ESRI("Canvas/World_Light_Gray_Base", { maxZoom: 16, attribution: "© Esri, HERE, Garmin, OpenStreetMap" }),
+      ESRI("Canvas/World_Light_Gray_Reference", { maxZoom: 16 })]),
+    "Cinzento escuro": L.layerGroup([
+      ESRI("Canvas/World_Dark_Gray_Base", { maxZoom: 16, attribution: "© Esri, HERE, Garmin, OpenStreetMap" }),
+      ESRI("Canvas/World_Dark_Gray_Reference", { maxZoom: 16 })]),
+    "Ruas": ESRI("World_Street_Map", { attribution: "© Esri, HERE, Garmin, OpenStreetMap" }),
+    "OpenStreetMap": L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: OSM }),
+    "Satélite": L.layerGroup([
+      ESRI("World_Imagery", { attribution: "Imagens © Esri, Maxar, Earthstar Geographics" }),
+      ESRI("Reference/World_Boundaries_and_Places")]),
+    "Relevo": L.tileLayer("https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png", {
+      subdomains: "abc", maxZoom: 17, attribution: `${OSM}, SRTM · © <a href="https://opentopomap.org">OpenTopoMap</a> (CC-BY-SA)` }),
+  };
+  let currentBase = null;
+  function setBase(name) {
+    const layer = baseLayers[name] || baseLayers["Cinzento claro"];
+    if (currentBase && map.hasLayer(currentBase)) map.removeLayer(currentBase);
+    layer.addTo(map);
+    currentBase = layer;
+    map.getContainer().classList.toggle("base-darkgray", layer === baseLayers["Cinzento escuro"]);
+  }
+  setBase(store.get("basemap", null) || (isDark() ? "Cinzento escuro" : "Cinzento claro"));
+  map.on("baselayerchange", (e) => {
+    currentBase = e.layer; store.set("basemap", e.name);
+    map.getContainer().classList.toggle("base-darkgray", e.name === "Cinzento escuro");
+  });
+
+  map.createPane("mask").style.zIndex = 350;
+  const distritosLayer = L.layerGroup().addTo(map);
+  L.control.layers(baseLayers, { "Limites dos distritos": distritosLayer }, { position: "bottomright" }).addTo(map);
+
+  let shapesPromise = null;
+  const getShapes = () => (shapesPromise ||= api("geo/shapes", { v: 2 }));
+  let maskLayer = null, outlineLayer = null, distritosGeo = null;
+
+  async function loadShapes() {
+    const { outline, distritos } = await getShapes();
+    if (outline) {
+      const flip = (ring) => ring.map(([x, y]) => [y, x]);
+      const holes = outline.coordinates.map((poly) => flip(poly[0]));
+      maskLayer = L.polygon([[[89, -179], [89, 179], [-89, 179], [-89, -179]], ...holes], {
+        pane: "mask", interactive: false, stroke: false, fillOpacity: 1,
+      }).addTo(map);
+      outlineLayer = L.polygon(holes, { pane: "mask", interactive: false, fill: false, weight: 1.5 }).addTo(map);
+    }
+    distritosGeo = L.geoJSON({ type: "FeatureCollection", features: distritos.map((d) => ({ type: "Feature", properties: { name: d.name }, geometry: d.geometry })) }, {
+      pane: "mask", interactive: false, style: { weight: 0.8, opacity: 0.6, fill: false, dashArray: "3 3" },
+    }).addTo(distritosLayer);
+    styleShapes();
+    toggleMask();
+  }
+  // Com muito zoom o contorno simplificado deixa de ser preciso junto à costa: esconde a máscara
+  function toggleMask() {
+    const show = map.getZoom() < 11;
+    for (const l of [maskLayer, outlineLayer]) {
+      if (!l) continue;
+      if (show && !map.hasLayer(l)) l.addTo(map);
+      if (!show && map.hasLayer(l)) map.removeLayer(l);
+    }
+  }
+  map.on("zoomend", toggleMask);
+
+  function styleShapes() {
+    maskLayer?.setStyle({ fillColor: cssVar("--bg") });
+    outlineLayer?.setStyle({ color: cssVar("--accent") });
+    distritosGeo?.setStyle({ color: cssVar("--muted") });
+  }
+
+  // --- todos os postos, coloridos pelo preço relativo na zona visível
+  const dots = L.layerGroup().addTo(map);
+  let meMarker = null, radiusCircle = null;
+
+  function dotRadius() {
+    const z = map.getZoom();
+    if (window.matchMedia("(max-width: 760px)").matches) return z < 8 ? 2.6 : z < 10 ? 4 : z < 12 ? 5.5 : 7;
+    return z < 8 ? 3.5 : z < 10 ? 5 : z < 12 ? 6.5 : 8;
+  }
+
+  async function loadMapData() {
+    const fuel = state.fuel;
+    const data = await api("map/stations", { fuel });
+    if (fuel !== state.fuel) return;
+    const f = Object.fromEntries(data.fields.map((k, i) => [k, i]));
+    dots.clearLayers();
+    const r = dotRadius(), stroke = cssVar("--card");
+    state.mapRows = data.rows.map((row) => {
+      const s = { id: row[f.id], lat: row[f.lat], lon: row[f.lon], price: row[f.price], name: row[f.name],
+        brand: row[f.brand], type: row[f.type], date: row[f.date] };
+      s.m = L.circleMarker([s.lat, s.lon], { renderer, radius: r, weight: 1, color: stroke, fillOpacity: 0.95, fillColor: PRICE_RAMP[2] })
+        .bindTooltip(() => `<b>${esc(s.name)}</b><br>${esc(s.brand || "")} · <b>${fmtPrice(s.price, state.fuelUnits[state.fuel])}</b>`,
+          { className: "stip", direction: "top", offset: [0, -4] })
+        .on("click", () => openStation(s.id));
+      return s;
+    });
+    applyFilters();
+    recolor();
+  }
+
+  const passFilter = (s) => (!state.brand || s.brand === state.brand) && (!state.stype || s.type === state.stype);
+
+  function applyFilters() {
+    for (const s of state.mapRows) {
+      const ok = passFilter(s);
+      if (ok && !dots.hasLayer(s.m)) s.m.addTo(dots);
+      else if (!ok && dots.hasLayer(s.m)) dots.removeLayer(s.m);
+    }
+    const f = [state.stype, state.brand].filter(Boolean).join(" · ");
+    $("#areacard .aclabel").textContent = "Resumo da área visível" + (f ? ` · ${f}` : "");
+  }
+
+  function inView(rows) {
+    const b = map.getBounds();
+    return rows.filter((s) => b.contains([s.lat, s.lon]));
+  }
+
+  function recolor() {
+    const vis = inView(state.mapRows.filter(passFilter));
+    const prices = vis.map((s) => s.price).sort((a, b) => a - b);
+    const n = prices.length;
+    const th = n ? [1, 2, 3, 4, 5].map((k) => prices[Math.min(n - 1, Math.floor(k * n / 6))]) : null;
+    state.thresholds = th;
+    const r = dotRadius();
+    for (const s of state.mapRows) {
+      let i = 0;
+      if (th) while (i < 5 && s.price > th[i]) i++;
+      s.bin = i;
+      s.m.setStyle({ fillColor: PRICE_RAMP[i], radius: r });
+    }
+    const unit = state.fuelUnits[state.fuel];
+    $("#acmin").textContent = n ? fmtPrice(prices[0], unit) : "—";
+    $("#acmax").textContent = n ? fmtPrice(prices[n - 1], unit) : "—";
+    $("#acavg").textContent = n ? fmtPrice(prices.reduce((a, b) => a + b, 0) / n, unit) : "—";
+    $("#account").textContent = n.toLocaleString("pt-PT");
+    $("#btsum").textContent = n ? `desde ${fmtPrice(prices[0], unit)}` : "";
+    if (!$("#acbar").children.length) {
+      $("#acbar").innerHTML = PRICE_RAMP.map(() => "<i></i>").join("");
+      [...$("#acbar").children].forEach((el, i) => { el.style.background = PRICE_RAMP[i]; });
+    }
+    if (!$("#panel").hidden && state.scope === "visivel" && $("#stationcard").hidden) refreshPanel();
+  }
+  map.on("moveend", debounce(recolor, 120));
+
+  function drawMe() {
+    if (meMarker) { map.removeLayer(meMarker); meMarker = null; }
+    if (radiusCircle) { map.removeLayer(radiusCircle); radiusCircle = null; }
+    if (state.lat == null) return;
+    meMarker = L.circleMarker([state.lat, state.lon], {
+      radius: 8, color: "#fff", weight: 3, fillColor: cssVar("--me"), fillOpacity: 1, interactive: false,
+    }).addTo(map);
+    if (!$("#panel").hidden && state.scope === "raio") {
+      radiusCircle = L.circle([state.lat, state.lon], {
+        radius: state.radius * 1000, color: cssVar("--me"), weight: 1, fillOpacity: 0.05, interactive: false,
+      }).addTo(map);
+    }
+  }
+
+  // ------------------------------------------------------------ inicialização
+  async function init() {
+    const [meta, distritos] = await Promise.all([api("meta"), api("geo/distritos")]);
+    state.fuels = meta.fuels;
+    state.fuelUnits = Object.fromEntries(meta.fuels.map((f) => [f.id, f.unit]));
+    state.fuelNames = Object.fromEntries(meta.fuels.map((f) => [f.id, f.name]));
+    state.fx = meta.fx ? +meta.fx.eurusd : null;
+    state.fxDay = meta.fx?.day;
+    state.lastUpdate = meta.last_update;
+    updateStamp();
+    setInterval(updateStamp, 60000);
+
+    const savedFuel = store.get("fuel", DEFAULT_FUEL);
+    state.fuel = state.fuelNames[savedFuel] ? savedFuel : (state.fuelNames[DEFAULT_FUEL] ? DEFAULT_FUEL : meta.fuels[0].id);
+    buildFuelControls();
+    fillSelect($("#brand"), meta.brands.map((b) => ({ value: b.name, label: b.name })), "Todas as marcas", "");
+    fillSelect($("#stype"), meta.station_types.map((t) => ({ value: t.name, label: t.name })), "Todos os tipos", "");
+    fillSelect($("#seldistrito"), distritos.map((d) => ({ value: d.code, label: d.name })), "Distrito…", "");
+
+    setCurrency(store.get("currency", "EUR"), false);
+    setRadius(store.get("radius", 10));
+    const off = store.get("offOn", null);
+    if (Array.isArray(off) && off.length) state.offOn = new Set(off.filter((id) => OFF_FUELS.includes(id)));
+
+    bind();
+    loadShapes().catch(() => { /* o mapa funciona sem máscara */ });
+
+    // Links diretos: #estatisticas, #estatisticas/<lat>/<lon>, #mapa/<lat>/<lon>
+    const [hView, hLat, hLon] = decodeURIComponent(location.hash.slice(1)).split("/");
+    let saved = store.get("loc", null);
+    if (isFinite(parseFloat(hLat)) && isFinite(parseFloat(hLon))) saved = { lat: parseFloat(hLat), lon: parseFloat(hLon) };
+    if (saved && typeof saved.lat === "number") await setLocation(saved.lat, saved.lon, "guardada");
+    const statsLink = hView === "estatisticas" || hView === "stats";
+    showView(statsLink ? "estatisticas" : (hView ? "mapa" : store.get("view", "mapa")));
+    loadMapData().catch((e) => console.error(e));
+  }
+
+  function updateStamp() {
+    if (!state.lastUpdate) return;
+    const mins = Math.round((Date.now() - new Date(state.lastUpdate)) / 60000);
+    const rel = mins < 1 ? "agora mesmo" : mins < 60 ? `há ${mins} min` : `há ${Math.round(mins / 60)} h`;
+    $("#updated").textContent = `Atualizado ${rel}`;
+    $("#updated").title = new Date(state.lastUpdate).toLocaleString("pt-PT");
+  }
+
+  function buildFuelControls() {
+    const main = CHIP_FUELS.filter(([id]) => state.fuelNames[id]);
+    const others = state.fuels.filter((f) => !main.some(([id]) => id === f.id));
+    const otherSel = (id) => `<select aria-label="Outros combustíveis" data-other="${id}"><option value="">Mais…</option>${others.map((f) => `<option value="${f.id}">${esc(f.name)}</option>`).join("")}</select>`;
+    $("#fuelchips").innerHTML = main.map(([id, label]) => `<button type="button" class="chip" data-fuel="${id}">${esc(label)}</button>`).join("")
+      + `<span class="chip chip-more">${otherSel("chips")}</span>`;
+    $("#sfuelpills").innerHTML = main.map(([id, label]) => `<button type="button" data-fuel="${id}">${esc(label)}</button>`).join("")
+      + `<span class="pill-more">${otherSel("pills")}</span>`;
+    $$("[data-fuel]").forEach((b) => b.addEventListener("click", () => setFuel(+b.dataset.fuel)));
+    $$("select[data-other]").forEach((s) => s.addEventListener("change", () => { if (s.value) setFuel(+s.value); }));
+    markFuel();
+  }
+
+  function markFuel() {
+    $$("[data-fuel]").forEach((b) => b.classList.toggle("active", +b.dataset.fuel === state.fuel));
+    const isOther = !CHIP_FUELS.some(([id]) => id === state.fuel);
+    $$("select[data-other]").forEach((s) => {
+      s.value = isOther ? String(state.fuel) : "";
+      s.closest(".chip, .pill-more")?.classList.toggle("active", isOther);
+    });
+  }
+
+  function bind() {
+    $$(".mainnav button, .bottomnav button").forEach((b) => b.addEventListener("click", () => showView(b.dataset.view)));
+    $$("#currency button").forEach((b) => b.addEventListener("click", () => setCurrency(b.dataset.cur)));
+    $("#theme").addEventListener("click", () => setTheme(isDark() ? "light" : "dark"));
+
+    $("#geo").addEventListener("click", useGeolocation);
+    $("#sgeo").addEventListener("click", useGeolocation);
+    $("#bestbtn").addEventListener("click", () => ($("#panel").hidden ? openPanel() : closePanel()));
+    $("#panelclose").addEventListener("click", closePanel);
+    $$(".tabs button").forEach((b) => b.addEventListener("click", () => setScope(b.dataset.scope)));
+    $("#brand").addEventListener("change", (e) => { state.brand = e.target.value; applyFilters(); recolor(); refreshPanel(); });
+    $("#stype").addEventListener("change", (e) => { state.stype = e.target.value; applyFilters(); recolor(); refreshPanel(); });
+    $("#radius").addEventListener("input", (e) => { setRadius(e.target.value); drawMe(); });
+    $("#radius").addEventListener("change", () => { store.set("radius", state.radius); refreshPanel(); });
+    $("#sradius").addEventListener("input", (e) => setRadius(e.target.value));
+    $("#sradius").addEventListener("change", () => { store.set("radius", state.radius); loadStats(); });
+    $("#seldistrito").addEventListener("change", async (e) => { await loadConcelhos(e.target.value); refreshPanel(); });
+    $("#selconcelho").addEventListener("change", async (e) => { await loadFreguesias(e.target.value); refreshPanel(); });
+    $("#selfreguesia").addEventListener("change", () => refreshPanel());
+
+    // pesquisa de locais
+    const q = $("#placeq");
+    q.addEventListener("input", debounce(() => searchPlaces(q.value.trim()), 250));
+    q.addEventListener("keydown", onSearchKey);
+    q.addEventListener("focus", () => { if ($("#placeres").children.length && q.value.trim().length >= 2) $("#placeres").hidden = false; });
+    document.addEventListener("click", (e) => { if (!e.target.closest(".floattop")) $("#placeres").hidden = true; });
+
+    // estatísticas
+    $$("#brentmode button").forEach((b) => b.addEventListener("click", () => {
+      state.brentMode = b.dataset.mode; segActive("#brentmode", b); drawBrent();
+    }));
+    $$("#brentrange button").forEach((b) => b.addEventListener("click", async () => {
+      state.brentDays = +b.dataset.days; segActive("#brentrange", b); await loadBrent(); drawBrent();
+    }));
+    $$("#offgroup button").forEach((b) => b.addEventListener("click", async () => {
+      state.offGroup = b.dataset.group; segActive("#offgroup", b);
+      if (state.offGroup === "y" && state.offDays < 1825) { state.offDays = 4400; segActive("#offrange", $('#offrange [data-days="4400"]')); }
+      if (state.offGroup === "m" && state.offDays < 365) { state.offDays = 1825; segActive("#offrange", $('#offrange [data-days="1825"]')); }
+      await loadOfficial(); drawOfficial();
+    }));
+    $$("#offrange button").forEach((b) => b.addEventListener("click", async () => {
+      state.offDays = +b.dataset.days; segActive("#offrange", b); await loadOfficial(); drawOfficial();
+    }));
+    $$("#wkrange button").forEach((b) => b.addEventListener("click", async () => {
+      state.wkDays = +b.dataset.days; segActive("#wkrange", b); await loadWeekday(); renderWeekday();
+    }));
+    $("#iprev").addEventListener("click", () => showInsight(state.insightIdx - 1, true));
+    $("#inext").addEventListener("click", () => showInsight(state.insightIdx + 1, true));
+
+    $("#scclose").addEventListener("click", () => closeStationCard());
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && !$("#stationcard").hidden && !$("#station").open) closeStationCard();
+    });
+    const dlg = $("#station");
+    dlg.querySelector(".close").addEventListener("click", () => dlg.close());
+    dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.close(); });
+  }
+
+  const segActive = (group, btn) => $$(`${group} button`).forEach((b) => b.classList.toggle("active", b === btn));
+
+  // ------------------------------------------------------------ vistas, moeda, tema
+  function showView(view) {
+    state.view = view === "estatisticas" ? "estatisticas" : "mapa";
+    store.set("view", state.view);
+    if (state.view !== "mapa") closeStationCard(false);
+    $("#view-mapa").hidden = state.view !== "mapa";
+    $("#view-estatisticas").hidden = state.view !== "estatisticas";
+    $$(".mainnav button, .bottomnav button").forEach((b) => b.classList.toggle("active", b.dataset.view === state.view));
+    history.replaceState(null, "", state.view === "estatisticas" ? "#estatisticas" : location.pathname);
+    document.title = (state.view === "estatisticas" ? "Estatísticas" : "Mapa") + " — PumpYourTank";
+    if (state.view === "mapa") { map.invalidateSize(); recolor(); } else loadStats();
+  }
+
+  function setFuel(id) {
+    if (!state.fuelNames[id]) return;
+    state.fuel = id;
+    store.set("fuel", id);
+    markFuel();
+    loadMapData().catch((e) => console.error(e));
+    if (!$("#panel").hidden) refreshPanel();
+    if (state.view === "estatisticas") loadStats();
+  }
+
+  function setCurrency(c, rerender = true) {
+    state.currency = c === "USD" && state.fx ? "USD" : "EUR";
+    store.set("currency", state.currency);
+    $$("#currency button").forEach((b) => {
+      const on = b.dataset.cur === state.currency;
+      b.classList.toggle("active", on); b.setAttribute("aria-pressed", String(on));
+    });
+    const fxTxt = state.fx ? `1 € = ${nf(state.fx, 4)} $ (BCE, ${new Date(state.fxDay + "T12:00:00").toLocaleDateString("pt-PT")})` : "";
+    $('#currency [data-cur="USD"]').title = `Preços em dólares — ${fxTxt}`;
+    if (!rerender) return;
+    recolor();
+    if (state.lastPanel) renderPanel(state.lastPanel);
+    if (state.view === "estatisticas" && state.stats) renderStats();
+    refreshOpenStation();
+  }
+
+  function refreshOpenStation() {
+    if (!state.openStationId) return;
+    if (!$("#stationcard").hidden) openStationCard(state.openStationId, { refocus: false });
+    else if ($("#station").open) openStationModal(state.openStationId);
+  }
+
+  function setTheme(t) {
+    document.documentElement.dataset.theme = t;
+    store.set("theme", t);
+    const base = store.get("basemap", null);
+    if (!base || base === "Cinzento claro" || base === "Cinzento escuro") setBase(t === "dark" ? "Cinzento escuro" : "Cinzento claro");
+    styleShapes();
+    const stroke = cssVar("--card");
+    state.mapRows.forEach((s) => s.m.setStyle({ color: stroke }));
+    drawMe();
+    if (state.view === "estatisticas" && state.stats) renderStats();
+    if (focusMarker) focusMarker.setStyle({ color: cssVar("--accent") });
+    refreshOpenStation();
+  }
+
+  function setRadius(v) {
+    state.radius = +v;
+    $("#radius").value = state.radius; $("#sradius").value = state.radius;
+    $("#radiusval").textContent = state.radius; $("#sradiusval").textContent = state.radius;
+  }
+
+  // ------------------------------------------------------------ localização
+  function useGeolocation() {
+    if (!("geolocation" in navigator)) return showLocMsg("O seu navegador não suporta geolocalização.");
+    if (!window.isSecureContext) return showLocMsg("A geolocalização só funciona em HTTPS.");
+    const btns = [$("#geo"), $("#sgeo")];
+    btns.forEach((b) => { b.disabled = true; b.classList.add("busy"); });
+    const done = () => btns.forEach((b) => { b.disabled = false; b.classList.remove("busy"); });
+    navigator.geolocation.getCurrentPosition(
+      (pos) => { done(); setLocation(pos.coords.latitude, pos.coords.longitude, "gps"); },
+      (err) => {
+        done();
+        showLocMsg(err.code === 1 ? "Permissão de localização recusada — pesquise um local." : "Não foi possível obter a localização.");
+      },
+      { enableHighAccuracy: false, timeout: 10000, maximumAge: 300000 },
+    );
+  }
+
+  function showLocMsg(msg) { $("#locinfo").textContent = msg; $("#slocinfo").textContent = msg; }
+
+  async function setLocation(lat, lon, source) {
+    try {
+      const loc = await api("locate", { lat: lat.toFixed(5), lon: lon.toFixed(5) });
+      state.lat = lat; state.lon = lon; state.loc = loc;
+      store.set("loc", { lat, lon });
+      const html = `📍 <b>${esc(loc.freguesia)}</b>, ${esc(loc.concelho)} (${esc(loc.distrito)})`;
+      $("#locinfo").innerHTML = html; $("#slocinfo").innerHTML = html;
+      $("#seldistrito").value = loc.distrito_code;
+      await loadConcelhos(loc.distrito_code, loc.concelho_code);
+      await loadFreguesias(loc.concelho_code, loc.dicofre);
+      drawMe();
+      if (source === "gps" && state.view === "mapa") map.setView([lat, lon], 13);
+      if (source !== "guardada") {
+        if (!$("#panel").hidden) refreshPanel();
+        if (state.view === "estatisticas") loadStats();
+      }
+    } catch (e) {
+      showLocMsg(e.message.includes("fora") ? "Esse ponto está fora de Portugal Continental." : e.message);
+    }
+  }
+
+  async function loadConcelhos(distrito, selected = "") {
+    const sc = $("#selconcelho"), sf = $("#selfreguesia");
+    fillSelect(sf, [], "Freguesia…", ""); sf.disabled = true;
+    if (!distrito) { fillSelect(sc, [], "Concelho…", ""); sc.disabled = true; return; }
+    const rows = await api("geo/concelhos", { distrito });
+    fillSelect(sc, rows.map((r) => ({ value: r.code, label: r.name })), "Concelho…", selected);
+    sc.disabled = false;
+  }
+
+  async function loadFreguesias(concelho, selected = "") {
+    const sf = $("#selfreguesia");
+    if (!concelho) { fillSelect(sf, [], "Freguesia…", ""); sf.disabled = true; return; }
+    const rows = await api("geo/freguesias", { concelho });
+    fillSelect(sf, rows.map((r) => ({ value: r.code, label: r.name })), "Freguesia…", selected);
+    sf.disabled = false;
+  }
+
+  // ------------------------------------------------------------ pesquisa de locais
+  let placeItems = [], placeSel = -1;
+  const TYPE_LABEL = { distrito: "Distrito", concelho: "Concelho", freguesia: "Freguesia", posto: "Posto" };
+
+  async function searchPlaces(q) {
+    const ul = $("#placeres");
+    if (q.length < 2) { ul.hidden = true; return; }
+    let d;
+    try { d = await api("search/places", { q }); } catch { return; }
+    if ($("#placeq").value.trim() !== q) return;
+    placeItems = [...d.areas, ...d.stations];
+    placeSel = -1;
+    ul.innerHTML = placeItems.length ? placeItems.map((p, i) => `<li role="option" data-i="${i}">
+        <span class="ptype">${TYPE_LABEL[p.type]}</span>
+        <div><div class="pname">${esc(p.name)}</div>${p.context ? `<div class="pctx">${esc(p.context)}</div>` : ""}</div></li>`).join("")
+      : `<li class="none">Sem resultados para “${esc(q)}”.</li>`;
+    ul.hidden = false;
+    ul.querySelectorAll("li[data-i]").forEach((li) => li.addEventListener("click", () => pickPlace(placeItems[+li.dataset.i])));
+  }
+
+  function onSearchKey(e) {
+    const lis = [...$("#placeres").querySelectorAll("li[data-i]")];
+    if (e.key === "Escape") { $("#placeres").hidden = true; return; }
+    if (!lis.length) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      placeSel = (placeSel + (e.key === "ArrowDown" ? 1 : -1) + lis.length) % lis.length;
+      lis.forEach((li, i) => li.classList.toggle("sel", i === placeSel));
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      pickPlace(placeItems[placeSel >= 0 ? placeSel : 0]);
+    }
+  }
+
+  async function pickPlace(p) {
+    if (!p) return;
+    $("#placeres").hidden = true;
+    $("#placeq").value = p.name;
+    if (state.view !== "mapa") showView("mapa");
+    if (p.type === "posto") {
+      openStation(p.id);
+      return;
+    }
+    map.fitBounds([[p.miny, p.minx], [p.maxy, p.maxx]], { padding: [30, 30] });
+    const dist = p.code.slice(0, 2);
+    $("#seldistrito").value = dist;
+    await loadConcelhos(dist, p.type !== "distrito" ? p.code.slice(0, 4) : "");
+    if (p.type === "freguesia") await loadFreguesias(p.code.slice(0, 4), p.code);
+    setScope(p.type, false);
+    openPanel();
+  }
+
+  // ------------------------------------------------------------ painel "Melhores postos"
+  function openPanel() {
+    $("#panel").hidden = false;
+    $("#bestbtn").setAttribute("aria-expanded", "true");
+    $("#view-mapa").classList.add("panel-open");
+    drawMe();
+    refreshPanel();
+  }
+  function closePanel() {
+    $("#panel").hidden = true;
+    $("#bestbtn").setAttribute("aria-expanded", "false");
+    $("#view-mapa").classList.remove("panel-open");
+    drawMe();
+  }
+
+  function setScope(scope, doRefresh = true) {
+    state.scope = scope;
+    $$(".tabs button").forEach((b) => b.classList.toggle("active", b.dataset.scope === scope));
+    $$(".scopeopts [data-for]").forEach((el) => { el.hidden = !el.dataset.for.split(" ").includes(scope); });
+    $("#selconcelho").hidden = scope === "distrito";
+    $("#selfreguesia").hidden = scope !== "freguesia";
+    drawMe();
+    if (doRefresh) refreshPanel();
+  }
+
+  const refreshPanel = debounce(doRefreshPanel, 80);
+
+  async function doRefreshPanel() {
+    if ($("#panel").hidden) return;
+    const seq = ++panelSeq;
+    const base = { fuel: state.fuel, brand: state.brand, station_type: state.stype, limit: 50 };
+    let data;
+    try {
+      if (state.scope === "visivel") {
+        let rows = inView(state.mapRows.filter(passFilter));
+        const prices = rows.map((s) => s.price);
+        const n = prices.length;
+        const summary = n ? { stations: n, avg_price: prices.reduce((a, b) => a + b, 0) / n, min_price: Math.min(...prices), max_price: Math.max(...prices) } : null;
+        rows = rows.sort((a, b) => a.price - b.price || (b.date > a.date ? 1 : -1)).slice(0, 50).map((s) => ({
+          id: s.id, name: s.name, brand: s.brand, lat: s.lat, lon: s.lon, price: s.price, price_date: s.date,
+          distance_km: state.lat != null ? haversineKm(state.lat, state.lon, s.lat, s.lon) : null,
+        }));
+        data = { results: rows, summary, area: { scope: "visivel", name: "zona visível do mapa" } };
+      } else if (state.scope === "raio") {
+        const ref = state.lat != null ? { lat: state.lat, lon: state.lon } : { lat: map.getCenter().lat, lon: map.getCenter().lng };
+        data = await api("stations/cheapest", { ...base, scope: "raio", lat: ref.lat.toFixed(5), lon: ref.lon.toFixed(5), radius_km: state.radius });
+        data.area = { scope: "raio", name: `${state.radius} km ${state.lat != null ? "de si" : "do centro do mapa"}` };
+      } else if (state.scope === "pais") {
+        data = await api("stations/cheapest", { ...base, scope: "pais", lat: state.lat, lon: state.lon });
+        data.area = { scope: "pais", name: "Portugal Continental" };
+      } else {
+        const code = { distrito: $("#seldistrito").value, concelho: $("#selconcelho").value, freguesia: $("#selfreguesia").value }[state.scope];
+        if (!code) {
+          data = { empty: `Escolha ${state.scope === "freguesia" ? "a freguesia" : "o " + state.scope} acima, pesquise um local ou use a sua localização.` };
+        } else {
+          data = await api("stations/cheapest", { ...base, scope: state.scope, code, lat: state.lat, lon: state.lon });
+        }
+      }
+    } catch (e) {
+      data = { error: e.message };
+    }
+    if (seq !== panelSeq) return;
+    state.lastPanel = data;
+    renderPanel(data);
+  }
+
+  function priceClass(p, s) {
+    if (!s || s.min_price == null || s.avg_price == null) return "";
+    const min = +s.min_price, avg = +s.avg_price;
+    if (p <= min + (avg - min) * 0.5) return "p-cheap";
+    if (p <= avg) return "p-mid";
+    return "p-dear";
+  }
+
+  function renderPanel(data) {
+    const out = $("#results"), sum = $("#summary");
+    if (data.error || data.empty) {
+      sum.textContent = "";
+      out.innerHTML = `<li class="${data.error ? "error" : "empty"}">${esc(data.error || data.empty)}</li>`;
+      return;
+    }
+    const { results, summary, area } = data;
+    const unit = state.fuelUnits[state.fuel];
+    if (summary && summary.stations > 0) {
+      sum.innerHTML = `<b>${summary.stations}</b> postos em <b>${esc(area?.name || "")}</b> · média <b>${fmtPrice(summary.avg_price, unit)}</b> · mín. <b class="p-cheap">${fmtPrice(summary.min_price, unit)}</b>`;
+    } else sum.textContent = "";
+    if (!results.length) { out.innerHTML = `<li class="empty">Nenhum posto encontrado com estes filtros.</li>`; return; }
+    out.innerHTML = results.map((r, i) => {
+      const cls = priceClass(+r.price, summary);
+      const stale = r.price_date && daysOld(r.price_date) > 7;
+      const place = [r.locality, r.concelho].filter(Boolean).filter((v, j, a) => a.indexOf(v) === j).join(" · ");
+      return `<li class="card" data-id="${r.id}" data-lat="${r.lat}" data-lon="${r.lon}" tabindex="0">
+        <span class="rank">${i + 1}</span>
+        <div><div class="name">${esc(r.name)}</div>
+          <div class="sub">${esc(r.brand || "")}${r.brand && place ? " · " : ""}${esc(place)}${r.distance_km != null ? ` · <b>${nf(r.distance_km, 1)} km</b>` : ""}</div></div>
+        <div class="price ${cls}">${fmtPrice(r.price, unit)}
+          <small class="${stale ? "stale" : ""}">${r.price_date ? (stale ? "⚠ " : "") + esc(fmtDate(r.price_date)) : ""}</small></div>
+      </li>`;
+    }).join("");
+    out.querySelectorAll(".card").forEach((c) => {
+      const go = () => openStation(+c.dataset.id);
+      c.addEventListener("click", go);
+      c.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
+    });
+  }
+
+  // ------------------------------------------------------------ estatísticas
+  async function loadStats() {
+    const seq = ++statsSeq;
+    try {
+      const [ov] = await Promise.all([
+        api("stats/overview", { fuel: state.fuel, lat: state.lat, lon: state.lon, radius_km: state.radius }),
+        loadBrent(), loadOfficial(), loadWeekday(),
+      ]);
+      if (seq !== statsSeq) return;
+      state.stats = ov;
+      renderStats();
+    } catch (e) {
+      if (seq === statsSeq) $("#kpis").innerHTML = `<div class="error">${esc(e.message)}</div>`;
+    }
+  }
+  async function loadWeekday() {
+    state.weekday = await api("stats/weekday", { fuel: state.fuel, days: state.wkDays, lat: state.lat, lon: state.lon, radius_km: state.radius });
+  }
+
+  function renderWeekday() {
+    const w = state.weekday, box = $("#weekday");
+    if (!w) return;
+    const a = w.area;
+    if (w.source === "area") {
+      $("#wktitle").textContent = `Dia mais barato para abastecer · num raio de ${nf(a.radius_km, 0)} km`;
+      $("#wkhint").textContent = `Preço médio dos ${a.stations} postos à sua volta, dia a dia, face à média de cada semana (${a.days_covered} dias de histórico).`;
+    } else if (a) {
+      $("#wktitle").textContent = `Dia mais barato para abastecer · num raio de ${nf(a.radius_km, 0)} km`;
+      $("#wkhint").innerHTML = `Na sua zona (${a.stations} postos) ainda estamos a recolher histórico: <b>${a.days_covered} de ${a.min_days} dias</b>. Até lá mostramos a <b>média nacional</b> (DGEG).`;
+    } else {
+      $("#wktitle").textContent = "Dia mais barato para abastecer · Portugal";
+      $("#wkhint").textContent = "Média nacional oficial (DGEG). Use a sua localização para ver o resultado para a sua zona.";
+    }
+    if (!w.enough) { box.innerHTML = `<p class="hint">Ainda não há dados suficientes para este combustível.</p>`; return; }
+    const maxAbs = Math.max(...w.days.map((d) => Math.abs(d.dev_cents)), 0.01);
+    box.innerHTML = w.days.map((d) => `<div class="wkrow${d.dow === w.cheapest.dow ? " best" : ""}${d.dow === w.dearest.dow ? " worst" : ""}">
+        <span class="wkname">${esc(cap(d.name))}${d.dow === w.cheapest.dow ? " 💚" : d.dow === w.dearest.dow ? " 🔺" : ""}</span>
+        <span class="wktrack"><span class="wkbar" data-v="${d.dev_cents}"></span></span>
+        <span class="wkval">${fmtCents(d.dev_cents / 100, true, 2)}</span></div>`).join("")
+      + `<p class="wknote"><b>${esc(cap(w.cheapest.name))}</b> tem sido o dia mais barato para abastecer ${esc(state.fuelNames[state.fuel]?.toLowerCase() || "")} ${w.source === "area" ? "na sua zona" : "em Portugal"}; ${esc(w.dearest.name)} o mais caro. Em Portugal os preços costumam mudar à segunda-feira.</p>`;
+    box.querySelectorAll(".wkbar").forEach((b) => {
+      const v = +b.dataset.v, w2 = Math.abs(v) / maxAbs * 50;
+      b.style.width = w2 + "%";
+      b.style.left = (v < 0 ? 50 - w2 : 50) + "%";
+    });
+  }
+
+  async function loadBrent() { state.brent = await api("stats/brent", { fuel: state.fuel, days: state.brentDays }); }
+  async function loadOfficial() {
+    const ids = [...state.offOn];
+    state.official = ids.length ? await api("stats/official", { fuels: ids.join(","), group: state.offGroup, days: state.offDays }) : [];
+  }
+
+  function renderStats() {
+    const st = state.stats;
+    if (!st) return;
+    const unit = state.fuelUnits[state.fuel];
+    const nat = st.tops.pais.summary;
+    const b = state.brent || {};
+    const ch = b.changes || {};
+
+    $("#kpis").innerHTML = `
+      <div class="kpi"><div class="lbl">Preço médio agora</div><div class="val">${fmtPrice(nat.avg_price, unit)}</div>
+        <div class="note">${esc(state.fuelNames[state.fuel])} · ${nat.stations.toLocaleString("pt-PT")} postos</div></div>
+      <div class="kpi"><div class="lbl">Mais barato</div><div class="val p-cheap">${fmtPrice(nat.min_price, unit)}</div>
+        <div class="note">${esc(st.tops.pais.results[0]?.name || "")}</div></div>
+      <div class="kpi"><div class="lbl">Mais caro</div><div class="val p-dear">${fmtPrice(nat.max_price, unit)}</div>
+        <div class="note">diferença de ${fmtCents(+nat.max_price - +nat.min_price, false)} por litro</div></div>
+      <div class="kpi"><div class="lbl">Petróleo Brent</div><div class="val">${b.latest ? nf(b.latest.brent_usd, 2) + " $" : "—"}</div>
+        <div class="note">por barril · ${b.latest ? fmtPrice(b.latest.brent_eur_l) + "/litro" : ""}</div></div>
+      <div class="kpi"><div class="lbl">Variação a 30 dias</div>
+        <div class="val"><span class="${deltaCls(ch["30d"]?.fuel)}">${fmtPct(ch["30d"]?.fuel)}</span></div>
+        <div class="note">combustível · Brent <span class="${deltaCls(ch["30d"]?.brent_eur_l)}">${fmtPct(ch["30d"]?.brent_eur_l)}</span></div></div>`;
+
+    renderInsights();
+    renderTops(st, unit);
+    $("#sdistritos").innerHTML = strip(st.by_distrito, state.loc?.distrito_code, unit);
+    $("#sdistritoshint").textContent = "Preço médio, do mais barato para o mais caro" + (state.loc ? " · o seu distrito está destacado." : ".");
+    $("#sbrands").innerHTML = strip(st.by_brand, null, unit);
+    const concList = (rows, cls) => `<ol class="toplist">${rows.map((c) => `<li><div><div class="tname">${esc(c.name)}</div><div class="tsub">${esc(c.distrito)} · ${c.stations} postos</div></div><span class="tp ${cls}">${fmtPrice(c.avg_price, unit)}</span></li>`).join("")}</ol>`;
+    $("#sconcelhos").innerHTML = `<div class="two"><div><h4>Mais baratos</h4>${concList(st.concelhos_cheapest, "p-cheap")}</div>
+      <div><h4>Mais caros</h4>${concList(st.concelhos_dearest, "p-dear")}</div></div>`;
+    $("#view-estatisticas").querySelectorAll(".dot").forEach((d) => { d.style.left = d.dataset.pos + "%"; });
+
+    drawBrent();
+    drawOfficial();
+    renderWeekday();
+    drawChoropleth(st.by_distrito, unit).catch(() => {});
+  }
+
+  function renderTops(st, unit) {
+    const LABEL = { pais: "País", distrito: "Distrito", concelho: "Concelho", freguesia: "Freguesia", raio: "Raio" };
+    const title = { pais: () => "Portugal", distrito: (a) => a.name, concelho: (a) => a.name, freguesia: (a) => a.name, raio: (a) => a.name };
+    const cards = ["pais", "distrito", "concelho", "freguesia", "raio"].filter((k) => st.tops[k]).map((k) => {
+      const t = st.tops[k];
+      return `<section class="sbox"><h3>${LABEL[k]} · ${esc(title[k](t.area || {}))}</h3>
+        <p class="hint">${t.summary.stations} postos · média ${fmtPrice(t.summary.avg_price, unit)}</p>
+        ${topList(t.results, unit, k !== "pais")}</section>`;
+    });
+    if (!st.tops.distrito) {
+      cards.push(`<section class="sbox placeholder"><h3>Distrito · Concelho · Freguesia · Raio</h3>
+        <p class="hint">Use a sua localização ou clique num distrito no mapa abaixo para ver também os 5 mais baratos do seu distrito, concelho, freguesia e num raio de ${state.radius} km.</p>
+        <button type="button" class="btn primary" id="sgeo2">Usar a minha localização</button></section>`);
+    }
+    cards.push(`<section class="sbox"><h3>Os 5 mais caros do país</h3><p class="hint">Para evitar.</p>${topList(st.dearest, unit, false)}</section>`);
+    $("#tops").innerHTML = cards.join("");
+    $("#sgeo2")?.addEventListener("click", useGeolocation);
+    $("#tops").querySelectorAll(".toplist li[data-id]").forEach((li) => {
+      li.addEventListener("click", () => openStation(+li.dataset.id));
+      li.addEventListener("keydown", (e) => { if (e.key === "Enter") openStation(+li.dataset.id); });
+    });
+  }
+
+  function topList(rows, unit, showDist = true) {
+    if (!rows.length) return `<p class="hint">Sem postos com preço para este combustível.</p>`;
+    return `<ol class="toplist">${rows.map((r, i) => `<li data-id="${r.id}" tabindex="0">
+        <span class="rk">${i + 1}</span>
+        <div><div class="tname">${esc(r.name)}</div>
+          <div class="tsub">${esc([r.brand, r.locality, r.concelho].filter(Boolean).filter((v, j, a) => a.indexOf(v) === j).join(" · "))}${showDist && r.distance_km != null ? ` · ${nf(r.distance_km, 1)} km` : ""}</div></div>
+        <span class="tp">${fmtPrice(r.price, unit)}</span></li>`).join("")}</ol>`;
+  }
+
+  function strip(rows, highlight, unit) {
+    if (!rows.length) return `<p class="hint">Sem dados.</p>`;
+    const vals = rows.map((r) => +r.avg_price);
+    const lo = Math.min(...vals), hi = Math.max(...vals), span = hi - lo || 1;
+    return `<div class="strip-axis"><span></span><span><span>${fmtPrice(lo)}</span><span>${fmtPrice(hi)}</span></span><span></span></div>
+      <ul class="strip">${rows.map((r) => `<li class="${r.code && r.code === highlight ? "me" : ""}" title="${esc(r.name)}: média ${fmtPrice(r.avg_price, unit)} · mín. ${fmtPrice(r.min_price, unit)} · ${r.stations} postos">
+        <span class="sname">${esc(r.name)}</span>
+        <span class="track"><span class="dot" data-pos="${((+r.avg_price - lo) / span * 100).toFixed(1)}"></span></span>
+        <span class="sval">${nf(conv(+r.avg_price), 3)}</span></li>`).join("")}</ul>`;
+  }
+
+  // --- "Sabia que…"
+  let insightTimer = null;
+  function renderInsights() {
+    const st = state.stats, b = state.brent || {}, ch = b.changes || {};
+    const fuel = esc(state.fuelNames[state.fuel]?.toLowerCase() || "combustível");
+    const nat = st.tops.pais.summary;
+    const list = [];
+    list.push(`Encher um depósito de ${TANK_L} L no posto mais barato do país em vez do mais caro poupa <b>${fmtMoney((+nat.max_price - +nat.min_price) * TANK_L)}</b>.`);
+    if (st.tops.concelho) {
+      const c = st.tops.concelho;
+      list.push(`No concelho de ${esc(c.area.name)}, abastecer ${TANK_L} L no posto mais barato em vez de num posto médio poupa <b>${fmtMoney((+c.summary.avg_price - +c.summary.min_price) * TANK_L)}</b>.`);
+    }
+    const d = st.by_distrito;
+    if (d.length > 1) list.push(`${esc(d[0].name)} é o distrito mais barato para ${fuel} e ${esc(d[d.length - 1].name)} o mais caro — diferença média de <b>${fmtCents(+d[d.length - 1].avg_price - +d[0].avg_price, false)}</b> por litro.`);
+    const br = st.by_brand;
+    if (br.length) list.push(`Entre as marcas com pelo menos 10 postos, <b>${esc(br[0].name)}</b> é a mais barata em média: ${fmtCents(+br[0].avg_price - +nat.avg_price)} por litro face à média nacional.`);
+    if (b.latest && b.fuel_now) {
+      const share = +b.latest.brent_eur_l / +b.fuel_now.avg_price * 100;
+      list.push(`O petróleo (Brent) representa cerca de <b>${nf(share, 0)}%</b> do preço de um litro de ${fuel}; o resto são impostos (ISP e IVA), refinação, logística e margens.`);
+    }
+    if (ch["30d"]?.brent_eur_l != null && ch["30d"]?.fuel != null) {
+      list.push(`Nos últimos 30 dias o Brent variou <b>${fmtPct(ch["30d"].brent_eur_l)}</b> em euros e o ${fuel} <b>${fmtPct(ch["30d"].fuel)}</b>.`);
+    }
+    if (state.weekday?.enough) list.push(`Historicamente, <b>${esc(state.weekday.cheapest.name)}</b> é o dia mais barato para abastecer ${fuel} ${state.weekday.source === "area" ? "na sua zona" : "em Portugal"} e ${esc(state.weekday.dearest.name)} o mais caro.`);
+    if (ch["1a"]?.fuel != null) list.push(`Face a há um ano, o preço médio do ${fuel} está <b>${fmtPct(ch["1a"].fuel)}</b> (${fmtCents((ch["1a"].fuel_cents || 0) / 100)} por litro).`);
+    state.insights = list;
+    $("#idots").innerHTML = list.map(() => "<i></i>").join("");
+    showInsight(Math.min(state.insightIdx, list.length - 1));
+    clearInterval(insightTimer);
+    if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      insightTimer = setInterval(() => { if (state.view === "estatisticas" && !$("#insight").matches(":hover")) showInsight(state.insightIdx + 1); }, 5000);
+    }
+  }
+  function showInsight(i, manual = false) {
+    const n = state.insights?.length || 0;
+    if (!n) return;
+    state.insightIdx = (i + n) % n;
+    $("#insighttext").innerHTML = state.insights[state.insightIdx];
+    [...$("#idots").children].forEach((d, j) => d.classList.toggle("on", j === state.insightIdx));
+    if (manual) clearInterval(insightTimer);
+  }
+
+  // --- rótulos diretos no fim de cada linha (a legenda continua presente)
+  const endLabels = {
+    id: "endLabels",
+    afterDatasetsDraw(chart) {
+      const { ctx } = chart;
+      ctx.save();
+      ctx.font = "600 11px system-ui, sans-serif";
+      ctx.textBaseline = "middle";
+      chart.data.datasets.forEach((ds, i) => {
+        const meta = chart.getDatasetMeta(i);
+        if (meta.hidden || !meta.data.length || !ds.endLabel) return;
+        const pt = meta.data[meta.data.length - 1];
+        ctx.fillStyle = cssVar("--text");
+        ctx.fillText(ds.endLabel, pt.x + 6, pt.y);
+      });
+      ctx.restore();
+    },
+  };
+
+  function timeTicks(days) {
+    return (v) => {
+      const d = new Date(v);
+      if (days > 1825) return d.getFullYear();
+      if (days > 180) return d.toLocaleDateString("pt-PT", { month: "short", year: "2-digit" });
+      return d.toLocaleDateString("pt-PT", { day: "2-digit", month: "short" });
+    };
+  }
+
+  // --- Brent vs combustível
+  function drawBrent() {
+    const b = state.brent;
+    if (!b) return;
+    const fuelName = state.fuelNames[state.fuel];
+    const rows = b.rows;
+    const pct = state.brentMode === "pct";
+    const has = (r, which) => (which === "fuel" ? r.fuel_avg != null : r.brent_usd != null) && r.eurusd != null;
+    // combustível em €/L (ou $/L com o câmbio do próprio dia); Brent em $/barril
+    const val = (r, which) => which === "fuel" ? (usd() ? +r.fuel_avg * +r.eurusd : +r.fuel_avg) : +r.brent_usd;
+    const base = rows.find((r) => has(r, "fuel") && has(r, "brent")) || rows[0];
+    const series = (which) => rows.filter((r) => has(r, which)).map((r) => ({
+      x: dayTs(r.day), y: pct ? (val(r, which) / val(base, which) - 1) * 100 : val(r, which),
+    }));
+    const fuelPts = series("fuel"), brentPts = series("brent");
+    const few = rows.length <= 31;
+    const last = (a) => a.length ? a[a.length - 1].y : null;
+    const cFuel = cssVar("--s-fuel"), cBrent = cssVar("--s-brent"), text = cssVar("--muted"), line = cssVar("--line");
+    const days = state.brentDays;
+
+    $("#brenttitle").textContent = `Brent vs. ${fuelName}`;
+    $("#brenthint").textContent = pct
+      ? `Variação percentual desde ${new Date(dayTs(base?.day)).toLocaleDateString("pt-PT")}. Combustível: preço médio oficial DGEG; Brent: preço do barril.`
+      : `${fuelName}: preço médio oficial DGEG por litro (eixo da esquerda). Brent: preço do barril em dólares (eixo da direita, tracejado laranja).`;
+
+    const pad = days <= 7 ? 432e5 : 0;
+    const xRange = rows.length ? { min: dayTs(rows[0].day) - pad, max: dayTs(rows[rows.length - 1].day) + pad } : {};
+    charts.brent?.destroy();
+    charts.brent = new Chart($("#brentchart"), {
+      type: "line",
+      data: { datasets: [
+        { label: `${fuelName} (${sym()}/litro)`, endLabel: pct ? fmtPct(last(fuelPts)) : `${nf(last(fuelPts) ?? 0, 3)} ${sym()}`,
+          data: fuelPts, yAxisID: "y", borderColor: cFuel, backgroundColor: cFuel, borderWidth: 2.5,
+          pointRadius: few ? 3.5 : 0, pointHoverRadius: 5, tension: 0.2 },
+        { label: "Brent ($/barril)", endLabel: pct ? fmtPct(last(brentPts)) : `${nf(last(brentPts) ?? 0, 2)} $`,
+          data: brentPts, yAxisID: pct ? "y" : "y2", borderColor: cBrent, backgroundColor: cBrent, borderWidth: 2,
+          borderDash: [6, 4], pointRadius: few ? 3 : 0, pointHoverRadius: 5, tension: 0.2 },
+      ] },
+      options: {
+        responsive: true, maintainAspectRatio: false, animation: false, parsing: false,
+        layout: { padding: { right: pct ? 60 : 8 } },
+        interaction: { mode: "index", intersect: false },
+        scales: {
+          x: { type: "linear", grid: { display: false }, ...xRange,
+            ticks: { color: text, maxTicksLimit: 8, ...(days <= 7 ? { stepSize: 864e5 } : {}), callback: timeTicks(days) } },
+          y: { position: "left", grid: { color: line },
+            title: { display: !pct, text: `${sym()}/litro`, color: cFuel },
+            ticks: { color: pct ? text : cFuel, callback: (v) => pct ? `${v > 0 ? "+" : ""}${nf(v, 1)}%` : `${nf(v, days <= 30 ? 3 : 2)} ${sym()}` } },
+          y2: { display: !pct, position: "right", grid: { drawOnChartArea: false },
+            title: { display: true, text: "$/barril", color: cBrent },
+            ticks: { color: cBrent, callback: (v) => `${nf(v, 0)} $` } },
+        },
+        plugins: {
+          legend: { labels: { color: text, boxWidth: 14, usePointStyle: true, pointStyle: "line" } },
+          tooltip: { callbacks: {
+            title: (it) => new Date(it[0].parsed.x).toLocaleDateString("pt-PT", { weekday: "short", day: "2-digit", month: "long", year: "numeric" }),
+            label: (c) => c.datasetIndex === 0
+              ? `${fuelName}: ${pct ? fmtPct(c.parsed.y) : nf(c.parsed.y, 3) + " " + sym() + "/L"}`
+              : `Brent: ${pct ? fmtPct(c.parsed.y) : nf(c.parsed.y, 2) + " $/barril"}`,
+          } },
+        },
+      },
+      plugins: pct ? [endLabels] : [],
+    });
+
+    // painel lateral
+    const ch = b.changes || {};
+    const brentNowL = b.latest ? (usd() ? +b.latest.brent_usd / BARREL_L : +b.latest.brent_eur_l) : null;
+    const fuelNow = b.fuel_now ? +b.fuel_now.avg_price : null;
+    const row = (label, k) => `<tr><td>${label}</td>
+      <td class="${deltaCls(ch[k]?.brent_eur_l)}">${fmtPct(ch[k]?.brent_eur_l)}</td>
+      <td class="${deltaCls(ch[k]?.fuel)}">${fmtPct(ch[k]?.fuel)}</td></tr>`;
+    $("#brentside").innerHTML = `
+      <div class="bs-item"><div class="lbl"><i class="sw-brent"></i>Brent</div>
+        <div class="val">${b.latest ? nf(b.latest.brent_usd, 2) + " $/barril" : "—"}</div>
+        <div class="sub">${brentNowL != null ? nf(brentNowL, 3) + " " + sym() + " por litro de crude" : ""}${b.latest ? " · " + new Date(dayTs(b.latest.brent_day)).toLocaleDateString("pt-PT") : ""}</div></div>
+      <div class="bs-item"><div class="lbl"><i class="sw-fuel"></i>${esc(fuelName)} (média DGEG)</div>
+        <div class="val">${fuelNow != null ? fmtPrice(fuelNow) + "/L" : "—"}</div>
+        <div class="sub">${b.fuel_now ? new Date(dayTs(b.fuel_now.day)).toLocaleDateString("pt-PT") : ""}${brentNowL != null && fuelNow != null ? ` · petróleo ≈ ${nf(+b.latest.brent_eur_l / fuelNow * 100, 0)}% do preço` : ""}</div></div>
+      <div class="bs-item"><table class="chgtable"><thead><tr><th>Variação (€)</th><th>Brent</th><th>Combust.</th></tr></thead>
+        <tbody>${row("1 dia", "1d")}${row("7 dias", "7d")}${row("1 mês", "30d")}${row("1 ano", "1a")}</tbody></table></div>`;
+    $("#brentside .sw-brent").style.background = cBrent;
+    $("#brentside .sw-fuel").style.background = cFuel;
+  }
+
+  // --- preço médio oficial, vários combustíveis (estilo DGEG)
+  function drawOfficial() {
+    const palette = isDark() ? CAT.dark : CAT.light;
+    const colorOf = (id) => palette[OFF_FUELS.indexOf(id)];
+    const avail = OFF_FUELS.filter((id) => state.fuelNames[id]);
+    $("#offlegend").innerHTML = avail.map((id) => `<button type="button" data-off="${id}" class="${state.offOn.has(id) ? "on" : ""}" aria-pressed="${state.offOn.has(id)}"><i></i>${esc(state.fuelNames[id])}</button>`).join("");
+    $("#offlegend").querySelectorAll("button").forEach((btn) => {
+      btn.querySelector("i").style.background = colorOf(+btn.dataset.off);
+      btn.addEventListener("click", async () => {
+        const id = +btn.dataset.off;
+        if (state.offOn.has(id)) state.offOn.delete(id); else state.offOn.add(id);
+        store.set("offOn", [...state.offOn]);
+        await loadOfficial(); drawOfficial();
+      });
+    });
+    const byFuel = new Map();
+    for (const r of state.official || []) {
+      if (!byFuel.has(r.fuel_id)) byFuel.set(r.fuel_id, []);
+      byFuel.get(r.fuel_id).push({ x: dayTs(r.day), y: conv(+r.avg_price) });
+    }
+    const text = cssVar("--muted"), line = cssVar("--line");
+    const pointR = (n) => (n <= 45 ? 3 : 0);
+    const datasets = [...byFuel.entries()].map(([id, pts]) => ({
+      label: state.fuelNames[id], data: pts, borderColor: colorOf(id), backgroundColor: colorOf(id),
+      borderWidth: 2, pointRadius: pointR(pts.length), pointHoverRadius: 4, cubicInterpolationMode: "monotone",
+      endLabel: datasets_endLabel(pts),
+    }));
+    function datasets_endLabel(pts) { return pts.length ? `${nf(pts[pts.length - 1].y, 3)} ${sym()}` : ""; }
+    const fmtX = (v) => {
+      const d = new Date(v);
+      if (state.offGroup === "y") return String(d.getFullYear());
+      if (state.offGroup === "m") return d.toLocaleDateString("pt-PT", { month: "short", year: "2-digit" });
+      return d.toLocaleDateString("pt-PT", { day: "2-digit", month: "short", ...(state.offDays > 365 ? { year: "2-digit" } : {}) });
+    };
+    charts.off?.destroy();
+    charts.off = new Chart($("#offchart"), {
+      type: "line",
+      data: { datasets },
+      options: {
+        responsive: true, maintainAspectRatio: false, animation: false, parsing: false,
+        layout: { padding: { right: 60 } },
+        interaction: { mode: "index", intersect: false },
+        scales: {
+          x: { type: "linear", grid: { color: line }, ticks: { color: text, maxTicksLimit: 10, callback: fmtX } },
+          y: { grid: { color: line }, ticks: { color: text, callback: (v) => `${nf(v, 2)} ${sym()}` } },
+        },
+        plugins: {
+          legend: { display: false },
+          tooltip: { callbacks: {
+            title: (it) => {
+              const d = new Date(it[0].parsed.x);
+              return state.offGroup === "y" ? String(d.getFullYear())
+                : state.offGroup === "m" ? d.toLocaleDateString("pt-PT", { month: "long", year: "numeric" })
+                  : d.toLocaleDateString("pt-PT", { weekday: "short", day: "2-digit", month: "long", year: "numeric" });
+            },
+            label: (c) => `${c.dataset.label}: ${nf(c.parsed.y, 3)} ${sym()}/L`,
+          } },
+        },
+      },
+      plugins: [endLabels],
+    });
+  }
+
+  // --- mapa coroplético por distrito
+  let choroMap = null, choroLayer = null, choroMe = null;
+  async function drawChoropleth(rows, unit) {
+    const { distritos } = await getShapes();
+    if (!choroMap) {
+      choroMap = L.map("choromap", {
+        zoomControl: false, attributionControl: false, dragging: false, scrollWheelZoom: false,
+        doubleClickZoom: false, boxZoom: false, keyboard: false, touchZoom: false, zoomSnap: 0.1,
+        zoomAnimation: false, fadeAnimation: false, markerZoomAnimation: false,
+      });
+      new ResizeObserver(() => { choroMap.invalidateSize(); if (choroLayer) choroMap.fitBounds(choroLayer.getBounds(), { padding: [8, 8] }); })
+        .observe($("#choromap"));
+    }
+    const ramp = isDark() ? CHORO.dark : CHORO.light;
+    const byCode = Object.fromEntries(rows.map((r) => [r.code, r]));
+    const vals = rows.map((r) => +r.avg_price);
+    const lo = Math.min(...vals), hi = Math.max(...vals), step = (hi - lo) / ramp.length || 1;
+    const bin = (v) => Math.min(ramp.length - 1, Math.floor((v - lo) / step));
+    const mine = state.loc?.distrito_code;
+    if (choroLayer) choroMap.removeLayer(choroLayer);
+    choroLayer = L.geoJSON({ type: "FeatureCollection", features: distritos.map((d) => ({
+      type: "Feature", properties: { code: d.code, name: d.name }, geometry: d.geometry })) }, {
+      style: (f) => {
+        const r = byCode[f.properties.code];
+        return {
+          fillColor: r ? ramp[bin(+r.avg_price)] : cssVar("--line"), fillOpacity: 1,
+          color: f.properties.code === mine ? cssVar("--text") : cssVar("--card"),
+          weight: f.properties.code === mine ? 2.5 : 1,
+        };
+      },
+      onEachFeature: (f, layer) => {
+        const r = byCode[f.properties.code];
+        layer.bindTooltip(() => r
+          ? `<b>${esc(f.properties.name)}</b><br>Média: ${fmtPrice(r.avg_price, unit)}<br>Mínimo: ${fmtPrice(r.min_price, unit)}<br>${r.stations} postos`
+          : `<b>${esc(f.properties.name)}</b><br>Sem dados`, { sticky: true, className: "chorotip" });
+        layer.on("mouseover", () => layer.setStyle({ weight: 2.5, color: cssVar("--text") }));
+        layer.on("mouseout", () => choroLayer.resetStyle(layer));
+        layer.on("click", (e) => setLocation(e.latlng.lat, e.latlng.lng, "mapa"));
+      },
+    }).addTo(choroMap);
+    const fit = () => { choroMap.invalidateSize(); choroMap.fitBounds(choroLayer.getBounds(), { padding: [8, 8], animate: false }); };
+    fit();
+    requestAnimationFrame(() => requestAnimationFrame(fit));
+    if (choroMe) { choroMap.removeLayer(choroMe); choroMe = null; }
+    if (state.lat != null) {
+      choroMe = L.circleMarker([state.lat, state.lon], { radius: 6, color: "#fff", weight: 2, fillColor: cssVar("--me"), fillOpacity: 1, interactive: false }).addTo(choroMap);
+    }
+    const leg = $("#choroleg");
+    leg.innerHTML = `<span>Mais barato</span>` + ramp.map((c, i) => `<span class="sw" title="${fmtPrice(lo + step * i)} – ${fmtPrice(lo + step * (i + 1))}"><i></i>${nf(conv(lo + step * i), 3)}</span>`).join("") + `<span>Mais caro</span>`;
+    leg.querySelectorAll(".sw i").forEach((el, i) => { el.style.background = ramp[i]; });
+  }
+
+  // ------------------------------------------------------------ ficha do posto
+  // No mapa: cartão à esquerda + zoom ao posto (e regresso ao zoom anterior ao fechar).
+  // Nas estatísticas: janela (dialog).
+  const stationCharts = new WeakMap();
+  let prevView = null, focusMarker = null;
+
+  function openStation(id) {
+    if (state.view === "mapa") return openStationCard(id);
+    return openStationModal(id);
+  }
+
+  async function openStationModal(id) {
+    state.openStationId = id;
+    const dlg = $("#station"), body = $("#stationbody");
+    if (!dlg.open) { body.innerHTML = `<p class="sub">A carregar…</p>`; dlg.showModal(); }
+    let s;
+    try { s = await api(`stations/${id}`); } catch (e) { body.innerHTML = `<p class="error">${esc(e.message)}</p>`; return; }
+    if (state.openStationId !== id) return;
+    body.innerHTML = stationHTML(s, false);
+    wireHistory(body, id, s, 90);
+  }
+
+  async function openStationCard(id, { refocus = true } = {}) {
+    state.openStationId = id;
+    const card = $("#stationcard"), body = $("#scbody");
+    if (!prevView) prevView = { center: map.getCenter(), zoom: map.getZoom() };
+    const row = state.mapRows.find((r) => r.id === id);
+    const wasHidden = card.hidden;
+    card.hidden = false;
+    $("#view-mapa").classList.add("card-open");
+    if (refocus) { body.innerHTML = `<p class="sub">A carregar…</p>`; card.scrollTop = 0; }
+    if (row && refocus) focusOn(row.lat, row.lon, wasHidden);
+    let s;
+    try { s = await api(`stations/${id}`); } catch (e) { body.innerHTML = `<p class="error">${esc(e.message)}</p>`; return; }
+    if (state.openStationId !== id) return;
+    if (!row && refocus) focusOn(+s.lat, +s.lon, wasHidden);
+    body.innerHTML = stationHTML(s, true);
+    wireHistory(body, id, s, 30);
+  }
+
+  function closeStationCard(flyBack = true) {
+    const card = $("#stationcard");
+    if (card.hidden) return;
+    card.hidden = true;
+    $("#view-mapa").classList.remove("card-open");
+    $("#scbody").innerHTML = "";
+    state.openStationId = null;
+    if (focusMarker) { map.removeLayer(focusMarker); focusMarker = null; }
+    if (prevView && flyBack) map.flyTo(prevView.center, prevView.zoom, { duration: 0.7 });
+    prevView = null;
+  }
+
+  // Centra o posto na parte do mapa que não está tapada pelos painéis
+  function focusOn(lat, lon) {
+    const z = Math.max(map.getZoom(), 16);
+    const size = map.getSize();
+    let offset;
+    if (window.matchMedia("(max-width: 760px)").matches) {
+      offset = L.point(0, -Math.min(size.y * 0.62, size.y * 0.55) / 2);
+    } else {
+      const mr = $("#map").getBoundingClientRect();
+      const left = $("#panel").hidden ? 0 : $(".leftcol").getBoundingClientRect().right - mr.left;
+      const right = mr.right - $(".rightcol").getBoundingClientRect().left;
+      offset = L.point((left - right) / 2, 0);
+    }
+    const center = map.unproject(map.project([lat, lon], z).subtract(offset), z);
+    map.flyTo(center, z, { duration: 0.7 });
+    if (focusMarker) map.removeLayer(focusMarker);
+    focusMarker = L.circleMarker([lat, lon], {
+      radius: 14, color: cssVar("--accent"), weight: 3, fill: false, interactive: false,
+    }).addTo(map);
+  }
+
+  function stationHTML(s, compact) {
+    const d = s.details || {};
+    const addr = [s.address, [s.postal_code, s.locality].filter(Boolean).join(" ")].filter(Boolean).join(", ");
+    const area = [s.freguesia, s.concelho, s.distrito].filter(Boolean).join(" · ");
+    const cur = s.prices.find((p) => p.fuel_id === state.fuel);
+    const prices = s.prices.map((p) => {
+      const diff = p.national_avg != null ? +p.price - +p.national_avg : null;
+      const diffTxt = diff == null ? "" : `<span class="${diff <= 0 ? "p-cheap" : "p-dear"}">${fmtCents(diff)}</span>`;
+      const stale = daysOld(p.price_date) > 7;
+      return `<tr><td>${esc(p.fuel)}</td><td class="num"><b>${fmtPrice(p.price, p.unit)}</b></td>
+        <td class="num">${diffTxt}</td><td class="num ${stale ? "stale" : ""}">${esc(fmtDate(p.price_date, !compact))}</td></tr>`;
+    }).join("");
+    const hLabels = { DiasUteis: "Dias úteis", Sabado: "Sábado", Domingo: "Domingo", Feriado: "Feriados" };
+    const hours = d.horario ? Object.entries(hLabels).filter(([k]) => d.horario[k]).map(([k, l]) => `<dt>${l}</dt><dd>${esc(d.horario[k])}</dd>`).join("") : "";
+    const chips = (arr) => (arr || []).filter(Boolean).map((x) => `<span class="mchip">${esc(x)}</span>`).join("");
+    const fuelOpts = s.prices.map((p) => `<option value="${p.fuel_id}"${p.fuel_id === state.fuel ? " selected" : ""}>${esc(p.fuel)}</option>`).join("");
+    const bigPrice = compact && cur ? `<div class="sc-price"><span class="big ${cur.national_avg != null && +cur.price <= +cur.national_avg ? "p-cheap" : "p-dear"}">${fmtPrice(cur.price, cur.unit)}</span>
+      <span class="lbl">${esc(cur.fuel)} · ${esc(fmtDate(cur.price_date))}</span></div>` : "";
+    return `
+      <h2>${esc(s.name)}</h2>
+      <div class="sub">${esc(s.brand || "")}${s.station_type ? " · " + esc(s.station_type) : ""}</div>
+      <div class="sub">${esc(addr)}</div>
+      <div class="sub">${esc(area)}${d.sentido ? " · Sentido: " + esc(d.sentido) : ""}</div>
+      ${bigPrice}
+      ${s.prices.length ? `<div class="sc-metric" data-wk>A calcular o dia da semana mais barato neste posto…</div>` : ""}
+      <div class="actions">
+        <a class="btn primary" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${+s.lat},${+s.lon}">Como chegar</a>
+        <a class="btn" target="_blank" rel="noopener" href="https://www.openstreetmap.org/?mlat=${+s.lat}&mlon=${+s.lon}#map=17/${+s.lat}/${+s.lon}">OpenStreetMap</a>
+      </div>
+      <h3>Preços atuais</h3>
+      <div class="tablewrap"><table class="pricetable"><thead><tr><th>Combustível</th><th class="num">Preço</th><th class="num">vs. média</th><th class="num">Atualizado</th></tr></thead>
+      <tbody>${prices || `<tr><td colspan="4">Sem preços.</td></tr>`}</tbody></table></div>
+      ${s.prices.length ? `<div class="charthead"><h3>Histórico de preços</h3>
+        <select class="hfuel" aria-label="Combustível">${fuelOpts}</select>
+        <select class="hdays" aria-label="Período"><option value="30">30 dias</option><option value="90">90 dias</option><option value="365">1 ano</option><option value="3650">Tudo</option></select></div>
+        <div class="chartbox"><canvas class="hchart"></canvas></div>` : ""}
+      ${hours ? `<h3>Horário</h3><dl class="hours">${hours}</dl>` : ""}
+      ${d.servicos?.length ? `<h3>Serviços</h3><div class="mchips">${chips(d.servicos)}</div>` : ""}
+      ${d.pagamentos?.length ? `<h3>Meios de pagamento</h3><div class="mchips">${chips(d.pagamentos)}</div>` : ""}
+      ${d.observacoes && d.observacoes !== "-" ? `<h3>Observações</h3><p class="sub">${esc(d.observacoes)}</p>` : ""}`;
+  }
+
+  async function loadStationWeekday(container, id, fuel) {
+    const el = container.querySelector("[data-wk]");
+    if (!el) return;
+    let w;
+    try { w = await api(`stations/${id}/weekday`, { fuel }); } catch { el.hidden = true; return; }
+    if (!el.isConnected) return;
+    const fname = esc(state.fuelNames[fuel] || "");
+    if (!w.enough) {
+      el.innerHTML = `📅 Dia mais barato neste posto (${fname}): <i>a recolher dados — ${w.days_covered} de ${w.min_days} dias de histórico</i>.`;
+    } else {
+      el.innerHTML = `📅 Dia mais barato neste posto (${fname}): <b>${esc(w.cheapest.name)}</b> (${fmtCents(w.cheapest.dev_cents / 100, true, 2)} face à média da semana); mais caro: ${esc(w.dearest.name)}.`;
+    }
+  }
+
+  function wireHistory(container, id, s, days) {
+    if (!s.prices.length) return;
+    const fSel = container.querySelector(".hfuel"), dSel = container.querySelector(".hdays");
+    if (!s.prices.some((p) => p.fuel_id === state.fuel)) fSel.value = s.prices[0].fuel_id;
+    dSel.value = String(days);
+    const load = () => drawHistory(container, id, +fSel.value, +dSel.value);
+    loadStationWeekday(container, id, +fSel.value);
+    fSel.addEventListener("change", () => loadStationWeekday(container, id, +fSel.value));
+    fSel.addEventListener("change", load);
+    dSel.addEventListener("change", load);
+    load();
+  }
+
+  async function drawHistory(container, id, fuel, days) {
+    const [hist, nat] = await Promise.all([
+      api(`stations/${id}/history`, { fuel, days }),
+      api("stats/official", { fuels: fuel, group: "d", days: Math.max(days, 7) }),
+    ]);
+    const canvas = container.querySelector(".hchart");
+    if (!canvas || !canvas.isConnected || state.openStationId !== id) return;
+    const pts = hist.map((h) => ({ x: parseDate(h.price_date).getTime(), y: conv(+h.price) }));
+    if (pts.length) pts.push({ x: Date.now(), y: pts[pts.length - 1].y });
+    const natPts = nat.map((n) => ({ x: dayTs(n.day), y: conv(+n.avg_price) }));
+    const text = cssVar("--muted"), line = cssVar("--line"), cFuel = cssVar("--s-fuel");
+    stationCharts.get(container)?.destroy();
+    stationCharts.set(container, new Chart(canvas, {
+      type: "line",
+      data: { datasets: [
+        { label: "Este posto", data: pts, stepped: "before", borderColor: cFuel, backgroundColor: cFuel, pointRadius: 2, borderWidth: 2 },
+        { label: "Média nacional (DGEG)", data: natPts, borderColor: text, backgroundColor: text, borderDash: [4, 4], pointRadius: 0, borderWidth: 1.5 },
+      ] },
+      options: {
+        responsive: true, maintainAspectRatio: false, animation: false, parsing: false,
+        interaction: { mode: "nearest", intersect: false },
+        scales: {
+          x: { type: "linear", grid: { display: false }, ticks: { color: text, maxTicksLimit: 5, callback: timeTicks(days) } },
+          y: { grid: { color: line }, ticks: { color: text, callback: (v) => `${nf(v, 2)} ${sym()}` } },
+        },
+        plugins: {
+          legend: { labels: { color: text, boxWidth: 10, font: { size: 11 } } },
+          tooltip: { callbacks: {
+            title: (items) => new Date(items[0].parsed.x).toLocaleString("pt-PT", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }),
+            label: (c) => `${c.dataset.label}: ${nf(c.parsed.y, 3)} ${sym()}`,
+          } },
+        },
+      },
+    }));
+  }
+
+  init().catch((e) => {
+    console.error(e);
+    $("#results").innerHTML = `<li class="error">Não foi possível carregar os dados: ${esc(e.message)}</li>`;
+  });
+})();
