@@ -33,14 +33,15 @@
   // estatísticas: freguesias e postos do distrito selecionado (filtro distrito → freguesia → posto)
   const dp = { key: null, rows: [], name: "", freg: null, fregName: "", station: null, sort: "price", brand: null, mode: "distrito" };
   const brandOk = (r) => !dp.brand || r.brand === dp.brand;
-  // origem das listas: "distrito". O modo "raio" (postos à volta da localização) está desligado:
-  // o raio só filtra o que está por baixo dele (Onde abastecer). Fica pronto a reativar via dp.mode.
-  const raioOn = () => dp.mode === "raio" && state.lat != null;
+  // origem das listas: "distrito" ou "raio". O raio é à volta do que está na caixa de pesquisa da barra
+  // (state.rc: a localização por defeito, ou o local/posto escolhido); com a caixa vazia o raio não atua.
+  const raioOn = () => dp.mode === "raio" && !!state.rc;
   function dpSource() {
     if (raioOn()) {
-      return { key: `r:${state.lat.toFixed(4)},${state.lon.toFixed(4)},${state.radius}:${state.fuel}`,
-        path: "stats/raio-postos", name: () => `${state.radius} km à sua volta`,
-        params: { lat: state.lat.toFixed(5), lon: state.lon.toFixed(5), radius_km: state.radius, fuel: state.fuel } };
+      const c = state.rc;
+      return { key: `r:${c.lat.toFixed(4)},${c.lon.toFixed(4)},${state.radius}:${state.fuel}`,
+        path: "stats/raio-postos", name: () => `${state.radius} km ${c.here ? "à sua volta" : "de " + c.name}`,
+        params: { lat: c.lat.toFixed(5), lon: c.lon.toFixed(5), radius_km: state.radius, fuel: state.fuel } };
     }
     if (state.selDistrito) {
       const code = state.selDistrito;
@@ -51,7 +52,11 @@
     return null;
   }
   const dpReady = () => !!dp.rows.length && dp.key === dpSource()?.key;
-  const distKm = (r) => (state.lat == null ? null : haversineKm(state.lat, state.lon, r.lat, r.lon));
+  // distância ao centro da pesquisa (ou, sem ele, à localização)
+  const distKm = (r) => {
+    const c = state.rc || (state.lat != null ? { lat: state.lat, lon: state.lon } : null);
+    return c ? haversineKm(c.lat, c.lon, r.lat, r.lon) : null;
+  };
 
   // ------------------------------------------------------------ utilitários
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => (
@@ -376,11 +381,10 @@
     $("#sradius").addEventListener("input", (e) => setRadius(e.target.value));
     $("#sradius").addEventListener("change", () => {
       store.set("radius", state.radius);
-      // mexer no raio (com localização): "Explorar por distrito" passa a mostrar o que está dentro do círculo
-      if (state.lat != null) {
-        dp.mode = "raio";
-        if (!state.selDistrito && state.loc) state.selDistrito = state.loc.distrito_code;
-      }
+      // só atua se houver algo na caixa de pesquisa (o centro do raio); senão só muda o número
+      if (!state.rc) return;
+      dp.mode = "raio";
+      if (!state.selDistrito) state.selDistrito = state.rc.dist;
       loadStats();
     });
     $("#seldistrito").addEventListener("change", async (e) => { await loadConcelhos(e.target.value); refreshPanel(); });
@@ -455,6 +459,7 @@
     // ✕ da própria caixa (type=search): limpa tudo — mapa volta a Portugal e saem todos os filtros
     xq.addEventListener("search", () => {
       if (xq.value) return;   // (o evento também dispara com Enter)
+      xsClear();   // raio volta aos 10 km e deixa de ter centro
       Object.assign(dp, { mode: "distrito", freg: null, station: null, brand: null });
       state.selDistrito = null; kpiPick = null;
       $("#xsres").hidden = true;
@@ -579,6 +584,7 @@
       const html = `📍 <b>${esc(loc.freguesia)}</b>, ${esc(loc.concelho)} (${esc(loc.distrito)})`;
       $("#locinfo").innerHTML = html; $("#slocinfo").innerHTML = html;
       xsShowLoc(loc.freguesia === loc.concelho ? `${loc.freguesia} (${loc.distrito})` : `${loc.freguesia}, ${loc.concelho}`);
+      state.rc = { lat, lon, name: loc.freguesia, dist: loc.distrito_code, here: true };   // centro do raio
       $("#seldistrito").value = loc.distrito_code;
       await loadConcelhos(loc.distrito_code, loc.concelho_code);
       await loadFreguesias(loc.concelho_code, loc.dicofre);
@@ -1347,6 +1353,7 @@
     const html = `📍 <b>${esc(r.name)}</b>${addr ? ", " + esc(addr) : ""}`;
     $("#locinfo").innerHTML = html; $("#slocinfo").innerHTML = html;
     xsShowLoc(r.name);
+    state.rc = { lat: r.lat, lon: r.lon, name: r.name, dist: r.dicofre?.slice(0, 2) || state.selDistrito, here: false };
   }
 
   // --- mapa do distrito selecionado (ao lado do "Raio"), com os postos e o posto escolhido destacado
@@ -1433,6 +1440,10 @@
     const code = p.type === "posto" ? p.dicofre : p.code;
     if (!code) return;
     const dist = code.slice(0, 2);
+    // centro do raio: o posto, ou o centro da área escolhida
+    state.rc = p.type === "posto"
+      ? { lat: +p.lat, lon: +p.lon, name: p.name, dist, here: false }
+      : { lat: (+p.miny + +p.maxy) / 2, lon: (+p.minx + +p.maxx) / 2, name: p.name, dist, here: false };
     kpiPick = p.type === "freguesia" ? { id: null, dicofre: p.code } : p.type === "posto" ? { id: p.id, dicofre: p.dicofre } : null;
     dp.mode = "distrito";
     if (state.selDistrito === dist && dpReady()) {
@@ -1442,7 +1453,13 @@
     state.selDistrito = dist;
     loadStats();   // applyKpiPick() corre quando a lista do distrito chegar
   }
-  const xsClear = () => { $("#xsq").value = ""; $("#xsres").hidden = true; };
+  // limpar a caixa: sem centro, o raio deixa de atuar e volta aos 10 km
+  const xsClear = () => {
+    $("#xsq").value = ""; $("#xsres").hidden = true;
+    state.rc = null;
+    setRadius(10); store.set("radius", 10);
+    if (dp.mode === "raio") { dp.mode = "distrito"; loadStats(); }   // listas voltam ao distrito
+  };
   // por defeito a caixa mostra a localidade onde está (se o utilizador não estiver a escrever)
   const xsShowLoc = (text) => { if (document.activeElement !== $("#xsq")) $("#xsq").value = text; };
 
@@ -1634,7 +1651,7 @@
   function choroBounds() {   // a freguesia escolhida, o círculo do raio, o distrito escolhido, ou Portugal inteiro
     let b = null;
     if (state.selDistrito && dp.freg) cd.freg?.eachLayer((l) => { if (l.feature.properties.code === dp.freg) b = l.getBounds(); });
-    if (!b && raioOn()) b = L.latLng(state.lat, state.lon).toBounds(state.radius * 2000);
+    if (!b && raioOn()) b = L.latLng(state.rc.lat, state.rc.lon).toBounds(state.radius * 2000);
     if (!b && state.selDistrito) choroLayer.eachLayer((l) => { if (l.feature.properties.code === state.selDistrito) b = l.getBounds(); });
     return b || choroLayer.getBounds();
   }
@@ -1650,7 +1667,7 @@
     }
     // círculo do raio (modo raio): tracejado azul à volta da localização, por baixo dos postos
     if (raioOn()) {
-      const ll = [state.lat, state.lon];
+      const ll = [state.rc.lat, state.rc.lon];
       if (!cd.circle) {
         cd.circle = L.circle(ll, { pane: "cfregs", radius: state.radius * 1000, interactive: false,
           color: cssVar("--me"), weight: 2, dashArray: "6 5", fillColor: cssVar("--me"), fillOpacity: 0.07 }).addTo(choroMap);
