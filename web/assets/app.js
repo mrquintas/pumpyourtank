@@ -451,6 +451,9 @@
     $("#xmap").addEventListener("click", clearDistrito);
     $("#xfreg").addEventListener("click", () => { xsClear(); selectFreg(null); });
     $("#xbrand").addEventListener("click", () => { xsClear(); selectBrand(null); });
+    // estado do servidor (fechado por defeito)
+    $("#srvicon").addEventListener("click", () => { setSrvOpen(true); $("#srvmin").focus(); });
+    $("#srvmin").addEventListener("click", () => { setSrvOpen(false); $("#srvicon").focus(); });
     // pesquisa com autocomplete na barra
     const xq = $("#xsq");
     xq.addEventListener("input", debounce(() => xsSearch(xq.value.trim()), 200));
@@ -1462,6 +1465,35 @@
   };
   // por defeito a caixa mostra a localidade onde está (se o utilizador não estiver a escrever)
   const xsShowLoc = (text) => { if (document.activeElement !== $("#xsq")) $("#xsq").value = text; };
+
+  // --- estado do servidor (controlo): CPU, RAM, tempo ligado e visitantes; atualiza de 10 em 10 s quando aberto
+  let srvTimer = null;
+  const fmtUptime = (s) => {
+    const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
+    return (d ? `${d}d ` : "") + `${h}h${String(m).padStart(2, "0")}min`;
+  };
+  async function loadSrv() {
+    let s;
+    try { s = await api("status"); } catch (e) { $("#srvfoot").textContent = e.message; return; }
+    const lvl = (p) => (p == null ? "" : p >= 85 ? "p-dear" : p >= 60 ? "p-mid" : "p-cheap");
+    const row = (ic, label, val, cls = "") => `<dt><svg class="i"><use href="#${ic}"/></svg>${label}</dt><dd class="${cls}">${val}</dd>`;
+    $("#srvrows").innerHTML =
+      row("i-cpu", "CPU", s.cpu_pct == null ? "—" : `${nf(s.cpu_pct, 0)}%`, lvl(s.cpu_pct))
+      + row("i-ram", "RAM", `${nf(s.ram_pct, 0)}%`, lvl(s.ram_pct))
+      + row("i-power", "Ligado há", fmtUptime(s.uptime_s))
+      + row("i-users", "Online (5 min)", nf(s.online_5min, 0))
+      + row("i-eye", "Visitantes hoje", nf(s.visitors_today, 0));
+    $("#srvfoot").textContent = `${nf(s.requests_today, 0)} pedidos hoje · ${nf(s.ram_total_mb / 1024, 1)} GB de RAM · ${new Date().toLocaleTimeString("pt-PT")}`;
+  }
+  function setSrvOpen(open) {
+    $("#srvcard").hidden = !open;
+    $("#srvicon").hidden = open;
+    clearInterval(srvTimer); srvTimer = null;
+    if (open) {
+      loadSrv();
+      srvTimer = setInterval(() => { if (state.view === "estatisticas" && !document.hidden) loadSrv(); }, 10000);
+    }
+  }
 
   // escolher uma freguesia (na lista ou no mapa do distrito); null = todas
   function selectFreg(code) {

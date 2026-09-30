@@ -7,9 +7,9 @@
   <meta name="description" content="Mapa dos preços dos combustíveis em Portugal: postos mais baratos perto de si, na sua freguesia, concelho ou distrito, estatísticas e comparação com o preço do petróleo Brent.">
   <meta name="theme-color" content="#0f766e">
   <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
-  <script src="/assets/theme.js?v=20260930095000"></script>
+  <script src="/assets/theme.js?v=20260930100000"></script>
   <link rel="stylesheet" href="/vendor/leaflet.css">
-  <link rel="stylesheet" href="/assets/app.css?v=20260930095000">
+  <link rel="stylesheet" href="/assets/app.css?v=20260930100000">
 </head>
 <body>
   <svg class="sprite" aria-hidden="true">
@@ -25,6 +25,12 @@
     <symbol id="i-bulb" viewBox="0 0 24 24"><path d="M9 18h6m-5 3h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
     <symbol id="i-chev-l" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-chev-r" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-pulse" viewBox="0 0 24 24"><path d="M3 12h4l2.5-6 5 12 2.5-6H21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-cpu" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3M19 9h3m-3 6h3"/></g></symbol>
+    <symbol id="i-ram" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="2" y="7" width="20" height="10" rx="1.5"/><path d="M6 11v2m4-2v2m4-2v2m4-2v2M5 17v2m14-2v2"/></g></symbol>
+    <symbol id="i-power" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v8"/><path d="M6.3 7.2a8 8 0 1 0 11.4 0"/></g></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="8" r="3.2"/><path d="M3 20a6 6 0 0 1 12 0M16 11a3 3 0 1 0 0-6M21 20a5 5 0 0 0-4-4.9"/></g></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></g></symbol>
     <symbol id="i-gmaps" viewBox="0 0 24 24"><path d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7Z" fill="#34a853"/><path d="M12 9V2a7 7 0 0 1 7 7Z" fill="#ea4335"/><path d="M12 9H5a7 7 0 0 1 7-7Z" fill="#4285f4"/><path d="M12 9H5c0 1.6.6 3.4 1.5 5.1Z" fill="#fbbc04"/><circle cx="12" cy="9" r="2.6" fill="#fff"/></symbol>
     <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v14m-6-6 6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5m-6 6 6-6 6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
@@ -304,6 +310,19 @@
         <br>Os preços são comunicados pelos postos à DGEG e podem não refletir alterações recentes.
       </footer>
     </div>
+
+    <!-- estado do servidor (controlo): ícone no canto, fechado por defeito -->
+    <div class="srvbox">
+      <section class="srvcard" id="srvcard" hidden aria-label="Estado do servidor">
+        <div class="achead">
+          <div class="aclabel">Estado do servidor</div>
+          <button type="button" class="acmin" id="srvmin" aria-label="Minimizar estado do servidor" title="Minimizar"><svg class="i"><use href="#i-minus"/></svg></button>
+        </div>
+        <dl class="srvrows" id="srvrows"></dl>
+        <div class="srvfoot" id="srvfoot"></div>
+      </section>
+      <button type="button" class="acicon srvicon" id="srvicon" aria-label="Mostrar estado do servidor" title="Estado do servidor"><svg class="i"><use href="#i-pulse"/></svg></button>
+    </div>
   </main>
 
   <nav class="bottomnav" aria-label="Secções">
@@ -318,6 +337,6 @@
 
   <script src="/vendor/leaflet.js"></script>
   <script src="/vendor/chart.umd.min.js"></script>
-  <script src="/assets/app.js?v=20260930095000"></script>
+  <script src="/assets/app.js?v=20260930100000"></script>
 </body>
 </html>
