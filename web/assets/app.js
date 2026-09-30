@@ -1065,8 +1065,10 @@
     const rows = b.rows;
     const pct = state.brentMode === "pct";
     const has = (r, which) => (which === "fuel" ? r.fuel_avg != null : r.brent_usd != null) && r.eurusd != null;
-    // combustível em €/L (ou $/L com o câmbio do próprio dia); Brent em $/barril
-    const val = (r, which) => which === "fuel" ? (usd() ? +r.fuel_avg * +r.eurusd : +r.fuel_avg) : +r.brent_usd;
+    // na moeda escolhida (€ ou $), com o câmbio do próprio dia: combustível por litro, Brent por barril
+    const val = (r, which) => which === "fuel"
+      ? (usd() ? +r.fuel_avg * +r.eurusd : +r.fuel_avg)
+      : (usd() ? +r.brent_usd : +r.brent_usd / +r.eurusd);
     const base = rows.find((r) => has(r, "fuel") && has(r, "brent")) || rows[0];
     const series = (which) => rows.filter((r) => has(r, which)).map((r) => ({
       x: dayTs(r.day), y: pct ? (val(r, which) / val(base, which) - 1) * 100 : val(r, which),
@@ -1080,7 +1082,9 @@
     $("#brenttitle").textContent = `Brent vs. ${fuelName}`;
     $("#brenthint").textContent = pct
       ? `Variação percentual desde ${new Date(dayTs(base?.day)).toLocaleDateString("pt-PT")}. Combustível: preço médio oficial DGEG; Brent: preço do barril.`
-      : `${fuelName}: preço médio oficial DGEG por litro (eixo da esquerda). Brent: preço do barril em dólares (eixo da direita, tracejado laranja).`;
+      : `${fuelName}: preço médio oficial DGEG por litro (eixo da esquerda). Brent: preço do barril em ${usd() ? "dólares" : "euros"} (eixo da direita, área azul).`;
+    // área do Brent: a mesma cor, transparente
+    const rgba = (hex, a) => { const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim()); if (!m) return hex; const n = parseInt(m[1], 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; };
 
     const pad = days <= 7 ? 432e5 : 0;
     const xRange = rows.length ? { min: dayTs(rows[0].day) - pad, max: dayTs(rows[rows.length - 1].day) + pad } : {};
@@ -1090,10 +1094,11 @@
       data: { datasets: [
         { label: `${fuelName} (${sym()}/litro)`, endLabel: pct ? fmtPct(last(fuelPts)) : `${nf(last(fuelPts) ?? 0, 3)} ${sym()}`,
           data: fuelPts, yAxisID: "y", borderColor: cFuel, backgroundColor: cFuel, borderWidth: 2.5,
-          pointRadius: few ? 3.5 : 0, pointHoverRadius: 5, tension: 0.2 },
-        { label: "Brent ($/barril)", endLabel: pct ? fmtPct(last(brentPts)) : `${nf(last(brentPts) ?? 0, 2)} $`,
-          data: brentPts, yAxisID: pct ? "y" : "y2", borderColor: cBrent, backgroundColor: cBrent, borderWidth: 2,
-          borderDash: [6, 4], pointRadius: few ? 3 : 0, pointHoverRadius: 5, tension: 0.2 },
+          pointRadius: few ? 3.5 : 0, pointHoverRadius: 5, tension: 0.2, order: 1 },
+        // Brent como área (linha fina + preenchimento suave), por baixo da linha do combustível
+        { label: `Brent (${sym()}/barril)`, endLabel: pct ? fmtPct(last(brentPts)) : `${nf(last(brentPts) ?? 0, 2)} ${sym()}`,
+          data: brentPts, yAxisID: pct ? "y" : "y2", borderColor: cBrent, backgroundColor: rgba(cBrent, 0.14),
+          fill: pct ? "origin" : "start", borderWidth: 1.5, pointRadius: 0, pointHoverRadius: 4, tension: 0.15, order: 2 },
       ] },
       options: {
         responsive: true, maintainAspectRatio: false, animation: false, parsing: false,
@@ -1106,8 +1111,8 @@
             title: { display: !pct, text: `${sym()}/litro`, color: cFuel },
             ticks: { color: pct ? text : cFuel, callback: (v) => pct ? `${v > 0 ? "+" : ""}${nf(v, 1)}%` : `${nf(v, days <= 30 ? 3 : 2)} ${sym()}` } },
           y2: { display: !pct, position: "right", grid: { drawOnChartArea: false },
-            title: { display: true, text: "$/barril", color: cBrent },
-            ticks: { color: cBrent, callback: (v) => `${nf(v, 0)} $` } },
+            title: { display: true, text: `${sym()}/barril`, color: cBrent },
+            ticks: { color: cBrent, callback: (v) => `${nf(v, 0)} ${sym()}` } },
         },
         plugins: {
           legend: { labels: { color: text, boxWidth: 14, usePointStyle: true, pointStyle: "line" } },
@@ -1115,7 +1120,7 @@
             title: (it) => new Date(it[0].parsed.x).toLocaleDateString("pt-PT", { weekday: "short", day: "2-digit", month: "long", year: "numeric" }),
             label: (c) => c.datasetIndex === 0
               ? `${fuelName}: ${pct ? fmtPct(c.parsed.y) : nf(c.parsed.y, 3) + " " + sym() + "/L"}`
-              : `Brent: ${pct ? fmtPct(c.parsed.y) : nf(c.parsed.y, 2) + " $/barril"}`,
+              : `Brent: ${pct ? fmtPct(c.parsed.y) : nf(c.parsed.y, 2) + " " + sym() + "/barril"}`,
           } },
         },
       },
@@ -1131,7 +1136,7 @@
       <td class="${deltaCls(ch[k]?.fuel)}">${fmtPct(ch[k]?.fuel)}</td></tr>`;
     $("#brentside").innerHTML = `
       <div class="bs-item"><div class="lbl"><i class="sw-brent"></i>Brent</div>
-        <div class="val">${b.latest ? nf(b.latest.brent_usd, 2) + " $/barril" : "—"}</div>
+        <div class="val">${b.latest ? (usd() ? nf(b.latest.brent_usd, 2) + " $" : nf(+b.latest.brent_eur_l * BARREL_L, 2) + " €") + "/barril" : "—"}</div>
         <div class="sub">${brentNowL != null ? nf(brentNowL, 3) + " " + sym() + " por litro de crude" : ""}${b.latest ? " · " + new Date(dayTs(b.latest.brent_day)).toLocaleDateString("pt-PT") : ""}</div></div>
       <div class="bs-item"><div class="lbl"><i class="sw-fuel"></i>${esc(fuelName)} (média DGEG)</div>
         <div class="val">${fuelNow != null ? fmtPrice(fuelNow) + "/L" : "—"}</div>
