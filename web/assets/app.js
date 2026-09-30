@@ -375,7 +375,12 @@
     $("#radius").addEventListener("change", () => { store.set("radius", state.radius); refreshPanel(); });
     $("#sradius").addEventListener("input", (e) => setRadius(e.target.value));
     $("#sradius").addEventListener("change", () => {
-      store.set("radius", state.radius);   // o raio só afeta o que está por baixo (Onde abastecer), não as listas
+      store.set("radius", state.radius);
+      // mexer no raio (com localização): "Explorar por distrito" passa a mostrar o que está dentro do círculo
+      if (state.lat != null) {
+        dp.mode = "raio";
+        if (!state.selDistrito && state.loc) state.selDistrito = state.loc.distrito_code;
+      }
       loadStats();
     });
     $("#seldistrito").addEventListener("change", async (e) => { await loadConcelhos(e.target.value); refreshPanel(); });
@@ -447,6 +452,14 @@
     xq.addEventListener("input", debounce(() => xsSearch(xq.value.trim()), 200));
     xq.addEventListener("keydown", xsKey);
     xq.addEventListener("focus", () => xq.select());   // escrever substitui a localidade mostrada por defeito
+    // ✕ da própria caixa (type=search): limpa tudo — mapa volta a Portugal e saem todos os filtros
+    xq.addEventListener("search", () => {
+      if (xq.value) return;   // (o evento também dispara com Enter)
+      Object.assign(dp, { mode: "distrito", freg: null, station: null, brand: null });
+      state.selDistrito = null; kpiPick = null;
+      $("#xsres").hidden = true;
+      loadStats();
+    });
     xq.addEventListener("blur", () => setTimeout(() => { $("#xsres").hidden = true; $(".xsearch").setAttribute("aria-expanded", "false"); }, 150));
     $$("#dpsort button").forEach((b) => b.addEventListener("click", () => {
       dp.sort = b.dataset.sort; segActive("#dpsort", b);
@@ -1451,7 +1464,7 @@
   }
   // legenda do mapa de Portugal: com um distrito escolhido, mostra os preços dos postos desse distrito
   function renderChoroLegend() {
-    if (!dpReady() || raioOn()) return;   // sem distrito: fica a legenda nacional (drawChoropleth)
+    if (!dpReady()) return;   // sem distrito nem raio: fica a legenda nacional (drawChoropleth)
     const prices = dp.rows.filter((r) => r.price != null).map((r) => +r.price);
     const q = sextiles(prices);
     if (!q) return;
@@ -1618,9 +1631,10 @@
 
   // --- mapa coroplético por distrito
   let choroMap = null, choroLayer = null, choroMe = null, choroFitCode;
-  function choroBounds() {   // a freguesia escolhida, o distrito escolhido, ou Portugal inteiro
+  function choroBounds() {   // a freguesia escolhida, o círculo do raio, o distrito escolhido, ou Portugal inteiro
     let b = null;
     if (state.selDistrito && dp.freg) cd.freg?.eachLayer((l) => { if (l.feature.properties.code === dp.freg) b = l.getBounds(); });
+    if (!b && raioOn()) b = L.latLng(state.lat, state.lon).toBounds(state.radius * 2000);
     if (!b && state.selDistrito) choroLayer.eachLayer((l) => { if (l.feature.properties.code === state.selDistrito) b = l.getBounds(); });
     return b || choroLayer.getBounds();
   }
@@ -1634,6 +1648,15 @@
       choroMap.createPane("cdots").style.zIndex = 420;    // postos por cima das freguesias
       cd.dots = L.layerGroup().addTo(choroMap);
     }
+    // círculo do raio (modo raio): tracejado azul à volta da localização, por baixo dos postos
+    if (raioOn()) {
+      const ll = [state.lat, state.lon];
+      if (!cd.circle) {
+        cd.circle = L.circle(ll, { pane: "cfregs", radius: state.radius * 1000, interactive: false,
+          color: cssVar("--me"), weight: 2, dashArray: "6 5", fillColor: cssVar("--me"), fillOpacity: 0.07 }).addTo(choroMap);
+      }
+      cd.circle.setLatLng(ll).setRadius(state.radius * 1000);
+    } else if (cd.circle) { cd.circle.remove(); cd.circle = null; }
     const code = state.selDistrito;
     if (!code) {
       cd.freg?.remove();
