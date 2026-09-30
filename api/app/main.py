@@ -381,6 +381,26 @@ async def distrito_postos(distrito: Annotated[str, Query(pattern=DISTRITO_RE)], 
     return cached(rows, 300)
 
 
+@app.get("/api/stats/raio-postos")
+async def raio_postos(
+    lat: Lat, lon: Lon, fuel: FuelId,
+    radius_km: Annotated[float, Query(ge=0.5, le=100)] = 10,
+):
+    """Todos os postos ativos num raio à volta de um ponto (pode atravessar distritos)."""
+    rows = await fetch(
+        """SELECT s.id, s.name, s.brand, s.address, s.locality, s.postal_code, s.lat, s.lon,
+                  s.dicofre, f.name AS freguesia, f.concelho, f.distrito, cp.price
+           FROM stations s
+           JOIN freguesias f ON f.dicofre = s.dicofre
+           LEFT JOIN current_prices cp ON cp.station_id = s.id AND cp.fuel_type_id = %(fuel)s
+                                      AND cp.price_date >= now() - interval '30 days'
+           WHERE ST_DWithin(s.geog, ST_SetSRID(ST_MakePoint(%(lon)s, %(lat)s), 4326)::geography, %(r)s)
+             AND EXISTS (SELECT 1 FROM current_prices x WHERE x.station_id = s.id)
+           ORDER BY s.locality, cp.price NULLS LAST, s.name""",
+        {"lat": lat, "lon": lon, "r": radius_km * 1000, "fuel": fuel})
+    return cached(rows, 300)
+
+
 @app.get("/api/stats/overview")
 async def stats_overview(
     fuel: FuelId,

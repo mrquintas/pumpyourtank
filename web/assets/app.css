@@ -324,6 +324,10 @@ select:focus-visible, input:focus-visible, button:focus-visible { outline: 2px s
 .kpi .lbl { font-size: .7rem; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: .05em; }
 .kpi .val { font-size: 1.55rem; font-weight: 800; font-variant-numeric: tabular-nums; margin-top: 2px; }
 .kpi .note { font-size: .78rem; color: var(--muted); }
+/* "Mais barato" / "Mais caro": clicáveis (abrem o posto no mapa) */
+.kpilink { cursor: pointer; position: relative; transition: border-color .15s, transform .15s; }
+.kpilink:hover, .kpilink:focus-visible { border-color: var(--accent); transform: translateY(-1px); }
+.kpilink::after { content: "›"; position: absolute; top: 10px; right: 14px; font-size: 1.2rem; color: var(--muted); }
 .delta-up { color: var(--dear); } .delta-down { color: var(--cheap); } .delta-flat { color: var(--muted); }
 .sech { font-size: .78rem; margin: 10px 0 -6px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
 .sgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr)); gap: 14px; }

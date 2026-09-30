@@ -115,7 +115,9 @@
   const map = L.map("map", {
     zoomControl: false, minZoom: 6, maxBounds: PT_BOUNDS.pad(0.25), maxBoundsViscosity: 1.0, preferCanvas: true,
   }).setView(PT_CENTER, 7);
-  map.fitBounds(PT_BOUNDS);
+  // O mapa pode nascer escondido (as Estatísticas são a página inicial): enquadrar só com tamanho,
+  // senão o Leaflet calcula uma posição inválida (NaN) e rebenta ao aparecer. Ver showView().
+  if (map.getSize().x > 0) map.fitBounds(PT_BOUNDS);
   L.control.zoom({ position: "topright" }).addTo(map);
   const renderer = L.canvas({ padding: 0.3 });
 
@@ -469,9 +471,9 @@
     history.replaceState(null, "", state.view === "mapa" ? "#mapa" : location.pathname);
     document.title = (state.view === "estatisticas" ? "Estatísticas" : "Mapa") + " — PumpYourTank";
     if (state.view === "mapa") {
-      map.invalidateSize();
-      // o mapa foi criado escondido (sem tamanho): na 1.ª vez enquadra Portugal
-      if (!mapShown) { mapShown = true; map.fitBounds(PT_BOUNDS); }
+      // o mapa foi criado escondido (sem tamanho): na 1.ª vez, primeiro o tamanho real e depois Portugal
+      map.invalidateSize({ pan: false });
+      if (!mapShown) { mapShown = true; map.fitBounds(PT_BOUNDS, { animate: false }); }
       recolor();
     } else loadStats();
   }
@@ -826,11 +828,11 @@
     $("#kpis").innerHTML = `
       <div class="kpi"><div class="lbl">Preço médio agora</div><div class="val">${fmtPrice(nat.avg_price, unit)}</div>
         <div class="note">${esc(state.fuelNames[state.fuel])} · ${nat.stations.toLocaleString("pt-PT")} postos</div></div>
-      <div class="kpi kpilink" data-station="${st.tops.pais.results[0]?.id || ""}" role="button" tabindex="0"
-        title="Ver no mapa: ${esc(st.tops.pais.results[0]?.name || "")}"><div class="lbl">Mais barato</div><div class="val p-cheap">${fmtPrice(nat.min_price, unit)}</div>
+      <div class="kpi kpilink" data-station="${st.tops.pais.results[0]?.id || ""}" data-dicofre="${esc(st.tops.pais.results[0]?.dicofre || "")}" role="button" tabindex="0"
+        title="Ver em Explorar por distrito: ${esc(st.tops.pais.results[0]?.name || "")}"><div class="lbl">Mais barato</div><div class="val p-cheap">${fmtPrice(nat.min_price, unit)}</div>
         <div class="note">${esc(st.tops.pais.results[0]?.name || "")}</div></div>
-      <div class="kpi kpilink" data-station="${st.dearest?.[0]?.id || ""}" role="button" tabindex="0"
-        title="Ver no mapa: ${esc(st.dearest?.[0]?.name || "")}"><div class="lbl">Mais caro</div><div class="val p-dear">${fmtPrice(nat.max_price, unit)}</div>
+      <div class="kpi kpilink" data-station="${st.dearest?.[0]?.id || ""}" data-dicofre="${esc(st.dearest?.[0]?.dicofre || "")}" role="button" tabindex="0"
+        title="Ver em Explorar por distrito: ${esc(st.dearest?.[0]?.name || "")}"><div class="lbl">Mais caro</div><div class="val p-dear">${fmtPrice(nat.max_price, unit)}</div>
         <div class="note">diferença de ${fmtCents(+nat.max_price - +nat.min_price, false)} por litro</div></div>
       <div class="kpi"><div class="lbl">Petróleo Brent</div><div class="val">${b.latest ? nf(b.latest.brent_usd, 2) + " $" : "—"}</div>
         <div class="note">por barril · ${b.latest ? fmtPrice(b.latest.brent_eur_l) + "/litro" : ""}</div></div>
@@ -838,11 +840,16 @@
         <div class="val"><span class="${deltaCls(ch["30d"]?.fuel)}">${fmtPct(ch["30d"]?.fuel)}</span></div>
         <div class="note">combustível · Brent <span class="${deltaCls(ch["30d"]?.brent_eur_l)}">${fmtPct(ch["30d"]?.brent_eur_l)}</span></div></div>`;
 
-    // "Mais barato" / "Mais caro": ir para o mapa, com zoom ao posto e a ficha aberta
+    // "Mais barato" / "Mais caro": em "Explorar por distrito", filtrar distrito → freguesia → posto
     $("#kpis").querySelectorAll(".kpilink[data-station]").forEach((k) => {
-      const id = +k.dataset.station;
-      if (!id) return;
-      const go = () => { showView("mapa"); openStationCard(id); };
+      const id = +k.dataset.station, dicofre = k.dataset.dicofre;
+      if (!id || !dicofre) return;
+      const go = () => {
+        kpiPick = { id, dicofre };
+        if (state.selDistrito === dicofre.slice(0, 2) && dpReady()) { applyKpiPick(); return; }
+        dp.mode = "distrito"; state.selDistrito = dicofre.slice(0, 2);
+        loadStats();   // carrega o distrito; applyKpiPick() corre quando a lista de postos chegar
+      };
       k.addEventListener("click", go);
       k.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
     });
@@ -1251,6 +1258,7 @@
         : "Escolha uma freguesia para filtrar os postos.";
       $("#dpfreg").hidden = false; $("#dppostos").hidden = false;
       renderDistPick();
+      applyKpiPick();   // se veio de "Mais barato"/"Mais caro"
     } catch (e) {
       if (dp.key === key) { dp.key = null; $("#dphint").textContent = e.message; }
     }
@@ -1332,6 +1340,25 @@
   const fregStyle = (f) => f.properties.code === dp.freg
     ? { color: cssVar("--accent"), weight: 2, opacity: 1, fillColor: cssVar("--accent"), fillOpacity: 0.18 }
     : { color: cssVar("--muted"), weight: 0.6, opacity: 0.6, fillColor: cssVar("--accent"), fillOpacity: 0 };
+
+  // posto pedido pelos cartões "Mais barato"/"Mais caro": aplicado quando a lista do distrito estiver carregada
+  let kpiPick = null;
+  function applyKpiPick() {
+    if (!kpiPick || !dpReady()) return;
+    const { id, dicofre } = kpiPick;
+    if (!dp.rows.some((r) => r.id === id)) { kpiPick = null; return; }
+    kpiPick = null;
+    dp.freg = dicofre; dp.station = id; dp.brand = null;
+    renderDistPick();
+    showDpStation(id);
+    reloadWeekday();
+    const li = $(`#dppostos li[data-id="${id}"]`), list = $("#dppostos");
+    if (li) list.scrollTop = li.offsetTop - list.offsetTop - 40;
+    const fli = $("#dpfreg li.sel"), flist = $("#dpfreg");   // a freguesia também fica visível na lista
+    if (fli) flist.scrollTop = fli.offsetTop - flist.offsetTop - 40;
+    // descer até "Explorar por distrito" (depois de tudo desenhado, para o scroll não ser cancelado)
+    requestAnimationFrame(() => $("#exgrid").previousElementSibling.scrollIntoView({ behavior: "smooth", block: "start" }));
+  }
 
   // escolher uma freguesia (na lista ou no mapa do distrito); null = todas
   function selectFreg(code) {
