@@ -426,6 +426,12 @@ select:focus-visible, input:focus-visible, button:focus-visible { outline: 2px s
 .exgrid > #brandsbox { grid-column: -2 / -1; }   /* marcas sempre na última coluna, à direita */
 .exgrid #sbrands { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .exgrid .dplist { min-height: 0; }
+/* alvos de toque maiores no telemóvel (mín. ~32 px): a caixa "Outros combustíveis" ocupa o chip todo
+   e os links do rodapé ganham altura, sem mudar o aspeto */
+@media (max-width: 760px) {
+  .chip select { padding-block: 6px; margin-block: -6px; }
+  .footer a { display: inline-block; padding-block: 6px; }
+}
 /* mobile (uma coluna): cada cartão fica com a altura do conteúdo quando este é menor;
    se for maior, fica com a altura atual (--exrow) e faz scroll por dentro */
 @media (max-width: 760px) {

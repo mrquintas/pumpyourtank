@@ -25,7 +25,7 @@
     lat: null, lon: null, loc: null, currency: "EUR", fx: null,
     fuels: [], fuelUnits: {}, fuelNames: {},
     mapRows: [], thresholds: null, lastPanel: null,
-    brentMode: "price", brentDays: 365, wkDays: 365, offGroup: "d", offDays: 30, offOn: new Set([2101, 3205]),
+    brentMode: "price", brentDays: 30, wkDays: 365, offGroup: "d", offDays: 30, offOn: new Set([2101, 3205]),
     stats: null, brent: null, official: null, insightIdx: 0,
   };
   let panelSeq = 0, statsSeq = 0;
