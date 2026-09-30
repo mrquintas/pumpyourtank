@@ -826,9 +826,11 @@
     $("#kpis").innerHTML = `
       <div class="kpi"><div class="lbl">Preço médio agora</div><div class="val">${fmtPrice(nat.avg_price, unit)}</div>
         <div class="note">${esc(state.fuelNames[state.fuel])} · ${nat.stations.toLocaleString("pt-PT")} postos</div></div>
-      <div class="kpi"><div class="lbl">Mais barato</div><div class="val p-cheap">${fmtPrice(nat.min_price, unit)}</div>
+      <div class="kpi kpilink" data-station="${st.tops.pais.results[0]?.id || ""}" role="button" tabindex="0"
+        title="Ver no mapa: ${esc(st.tops.pais.results[0]?.name || "")}"><div class="lbl">Mais barato</div><div class="val p-cheap">${fmtPrice(nat.min_price, unit)}</div>
         <div class="note">${esc(st.tops.pais.results[0]?.name || "")}</div></div>
-      <div class="kpi"><div class="lbl">Mais caro</div><div class="val p-dear">${fmtPrice(nat.max_price, unit)}</div>
+      <div class="kpi kpilink" data-station="${st.dearest?.[0]?.id || ""}" role="button" tabindex="0"
+        title="Ver no mapa: ${esc(st.dearest?.[0]?.name || "")}"><div class="lbl">Mais caro</div><div class="val p-dear">${fmtPrice(nat.max_price, unit)}</div>
         <div class="note">diferença de ${fmtCents(+nat.max_price - +nat.min_price, false)} por litro</div></div>
       <div class="kpi"><div class="lbl">Petróleo Brent</div><div class="val">${b.latest ? nf(b.latest.brent_usd, 2) + " $" : "—"}</div>
         <div class="note">por barril · ${b.latest ? fmtPrice(b.latest.brent_eur_l) + "/litro" : ""}</div></div>
@@ -836,6 +838,14 @@
         <div class="val"><span class="${deltaCls(ch["30d"]?.fuel)}">${fmtPct(ch["30d"]?.fuel)}</span></div>
         <div class="note">combustível · Brent <span class="${deltaCls(ch["30d"]?.brent_eur_l)}">${fmtPct(ch["30d"]?.brent_eur_l)}</span></div></div>`;
 
+    // "Mais barato" / "Mais caro": ir para o mapa, com zoom ao posto e a ficha aberta
+    $("#kpis").querySelectorAll(".kpilink[data-station]").forEach((k) => {
+      const id = +k.dataset.station;
+      if (!id) return;
+      const go = () => { showView("mapa"); openStationCard(id); };
+      k.addEventListener("click", go);
+      k.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
+    });
     renderInsights();
     // "Onde abastecer" escondida: não desenhar (um mapa Leaflet num contentor invisível não tem tamanho)
     if (!$("#ondeabastecer").hidden) renderTops(st, unit);
