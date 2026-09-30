@@ -1481,9 +1481,8 @@
       row("i-cpu", "CPU", s.cpu_pct == null ? "—" : `${nf(s.cpu_pct, 0)}%`, lvl(s.cpu_pct))
       + row("i-ram", "RAM", `${nf(s.ram_pct, 0)}%`, lvl(s.ram_pct))
       + row("i-power", "Ligado há", fmtUptime(s.uptime_s))
-      + row("i-users", "Online (5 min)", nf(s.online_5min, 0))
-      + row("i-eye", "Visitantes hoje", nf(s.visitors_today, 0));
-    $("#srvfoot").textContent = `${nf(s.requests_today, 0)} pedidos hoje · ${nf(s.ram_total_mb / 1024, 1)} GB de RAM · ${new Date().toLocaleTimeString("pt-PT")}`;
+      + row("i-users", "Online", nf(s.online_5min, 0));   // visitantes distintos nos últimos 5 min
+    $("#srvfoot").textContent = `${nf(s.ram_total_mb / 1024, 1)} GB de RAM · ${new Date().toLocaleTimeString("pt-PT")}`;
   }
   function setSrvOpen(open) {
     $("#srvcard").hidden = !open;
