@@ -378,6 +378,26 @@ select:focus-visible, input:focus-visible, button:focus-visible { outline: 2px s
 .sc-metric { margin-top: 8px; padding: 8px 10px; border-radius: 10px; background: var(--accent-soft); font-size: .84rem; }
 .locbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; background: var(--card) var(--card-sheen); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; box-shadow: var(--shadow); }
 .locbar .range { flex: 1; min-width: 220px; }
+/* pesquisa com autocomplete na barra das Estatísticas */
+.xsearch {
+  position: relative; flex: 1 1 320px; min-width: 240px; display: flex; align-items: center; gap: 8px;
+  border: 1px solid var(--line); border-radius: 999px; padding: 0 6px 0 14px; background: var(--bg);
+  transition: border-color .15s, box-shadow .15s;
+}
+.xsearch:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.xsearch .sicon { color: var(--muted); }
+.xsearch input { border: 0; background: none; padding: 9px 2px; font-size: .92rem; width: 100%; min-width: 0; color: var(--text); }
+/* tema escuro: a regra geral dá fundo aos input[type=search]; aqui o fundo é o da caixa toda (sem pontas pretas) */
+:root[data-theme="dark"] .xsearch { background: rgba(255, 255, 255, .04); }
+:root[data-theme="dark"] .xsearch input { background: transparent; }
+.xsearch input:focus-visible { outline: none; }
+/* a lista de sugestões tem de ficar por cima dos mapas Leaflet de baixo (panes com z-index 400+) */
+.locbar { position: relative; z-index: 1100; }
+.xsearch .xsres {
+  top: calc(100% + 6px); z-index: 20; background: var(--card);
+  -webkit-backdrop-filter: none; backdrop-filter: none; max-height: min(60vh, 440px);
+}
+.placeres li mark { background: none; color: var(--accent); font-weight: 800; }
 /* as listas ocupam a altura toda do cartão; a altura da linha vem do mapa/ranking (flex-basis 0) */
 .dpbox { display: flex; flex-direction: column; }
 .dplist { list-style: none; margin: 0; padding: 0; flex: 1 1 0; min-height: 260px; overflow-y: auto; overscroll-behavior: contain; }

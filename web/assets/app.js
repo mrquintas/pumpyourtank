@@ -427,8 +427,9 @@
     const exRO = new ResizeObserver(fitExRow);
     ["#chorobox", "#rankbox", "#sdistritos", "#choromap"].forEach((s) => exRO.observe($(s)));
     // ✕ da ficha e do cartão Postos: larga o posto (a localização mantém-se)
+    // (todos os ✕ limpam também a caixa de pesquisa da barra)
     const dropStation = () => {
-      dp.station = null;
+      dp.station = null; xsClear();
       if (dp.rows.length) renderDistPick(); else dpStationEmpty();
       reloadWeekday();
     };
@@ -436,11 +437,17 @@
     $("#xposto").addEventListener("click", dropStation);
     // ✕ ao lado dos títulos: limpar a seleção de cada cartão
     // limpar o distrito (no ranking ou no mapa de Portugal): volta ao zoom do país inteiro
-    const clearDistrito = () => { dp.mode = "distrito"; state.selDistrito = null; loadStats(); };
+    const clearDistrito = () => { dp.mode = "distrito"; state.selDistrito = null; xsClear(); loadStats(); };
     $("#xdist").addEventListener("click", clearDistrito);
     $("#xmap").addEventListener("click", clearDistrito);
-    $("#xfreg").addEventListener("click", () => selectFreg(null));
-    $("#xbrand").addEventListener("click", () => selectBrand(null));
+    $("#xfreg").addEventListener("click", () => { xsClear(); selectFreg(null); });
+    $("#xbrand").addEventListener("click", () => { xsClear(); selectBrand(null); });
+    // pesquisa com autocomplete na barra
+    const xq = $("#xsq");
+    xq.addEventListener("input", debounce(() => xsSearch(xq.value.trim()), 200));
+    xq.addEventListener("keydown", xsKey);
+    xq.addEventListener("focus", () => xq.select());   // escrever substitui a localidade mostrada por defeito
+    xq.addEventListener("blur", () => setTimeout(() => { $("#xsres").hidden = true; $(".xsearch").setAttribute("aria-expanded", "false"); }, 150));
     $$("#dpsort button").forEach((b) => b.addEventListener("click", () => {
       dp.sort = b.dataset.sort; segActive("#dpsort", b);
       if (dp.rows.length) { renderDistPick(); $("#dppostos").scrollTop = 0; }
@@ -558,6 +565,7 @@
       store.set("loc", { lat, lon });
       const html = `📍 <b>${esc(loc.freguesia)}</b>, ${esc(loc.concelho)} (${esc(loc.distrito)})`;
       $("#locinfo").innerHTML = html; $("#slocinfo").innerHTML = html;
+      xsShowLoc(loc.freguesia === loc.concelho ? `${loc.freguesia} (${loc.distrito})` : `${loc.freguesia}, ${loc.concelho}`);
       $("#seldistrito").value = loc.distrito_code;
       await loadConcelhos(loc.distrito_code, loc.concelho_code);
       await loadFreguesias(loc.concelho_code, loc.dicofre);
@@ -1325,6 +1333,7 @@
     const addr = [r.address, [r.postal_code, r.locality].filter(Boolean).join(" ")].filter(Boolean).join(", ");
     const html = `📍 <b>${esc(r.name)}</b>${addr ? ", " + esc(addr) : ""}`;
     $("#locinfo").innerHTML = html; $("#slocinfo").innerHTML = html;
+    xsShowLoc(r.name);
   }
 
   // --- mapa do distrito selecionado (ao lado do "Raio"), com os postos e o posto escolhido destacado
@@ -1343,14 +1352,15 @@
 
   // posto pedido pelos cartões "Mais barato"/"Mais caro": aplicado quando a lista do distrito estiver carregada
   let kpiPick = null;
+  // (também usado pela pesquisa da barra: { id: null, dicofre } escolhe só a freguesia)
   function applyKpiPick() {
     if (!kpiPick || !dpReady()) return;
     const { id, dicofre } = kpiPick;
-    if (!dp.rows.some((r) => r.id === id)) { kpiPick = null; return; }
+    if (id && !dp.rows.some((r) => r.id === id)) { kpiPick = null; return; }
     kpiPick = null;
-    dp.freg = dicofre; dp.station = id; dp.brand = null;
+    dp.freg = dicofre; dp.station = id || null; dp.brand = null;
     renderDistPick();
-    showDpStation(id);
+    if (id) showDpStation(id);
     reloadWeekday();
     const li = $(`#dppostos li[data-id="${id}"]`), list = $("#dppostos");
     if (li) list.scrollTop = li.offsetTop - list.offsetTop - 40;
@@ -1359,6 +1369,69 @@
     // descer até "Explorar por distrito" (depois de tudo desenhado, para o scroll não ser cancelado)
     requestAnimationFrame(() => $("#exgrid").previousElementSibling.scrollIntoView({ behavior: "smooth", block: "start" }));
   }
+
+  // --- pesquisa com autocomplete na barra das Estatísticas (mesmos dados da BD que a pesquisa do mapa)
+  let xsItems = [], xsSel = -1, xsSeq = 0;
+  const foldChar = (c) => c.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+  function xsHighlight(text, q) {   // realça o termo pesquisado, ignorando acentos e maiúsculas
+    const chars = [...text], folded = chars.map(foldChar);
+    if (folded.some((c) => c.length !== 1)) return esc(text);
+    const i = folded.join("").indexOf([...q].map(foldChar).join(""));
+    if (i < 0) return esc(text);
+    return esc(chars.slice(0, i).join("")) + "<mark>" + esc(chars.slice(i, i + q.length).join("")) + "</mark>" + esc(chars.slice(i + q.length).join(""));
+  }
+  async function xsSearch(q) {
+    const ul = $("#xsres"), seq = ++xsSeq;
+    if (q.length < 2) { ul.hidden = true; return; }
+    let d;
+    try { d = await api("search/places", { q }); } catch { return; }
+    if (seq !== xsSeq) return;
+    xsItems = [...d.areas, ...d.stations];
+    xsSel = -1;
+    ul.innerHTML = xsItems.length ? xsItems.map((p, i) => `<li role="option" data-i="${i}">
+        <span class="ptype">${TYPE_LABEL[p.type]}</span>
+        <div><div class="pname">${xsHighlight(p.name, q)}</div>${p.context ? `<div class="pctx">${esc(p.context)}</div>` : ""}</div></li>`).join("")
+      : `<li class="none">Sem resultados para “${esc(q)}”.</li>`;
+    ul.hidden = false;
+    $(".xsearch").setAttribute("aria-expanded", "true");
+    // mousedown (e não click): escolhe antes de o campo perder o foco
+    ul.querySelectorAll("li[data-i]").forEach((li) => li.addEventListener("mousedown", (e) => { e.preventDefault(); xsPick(xsItems[+li.dataset.i]); }));
+  }
+  function xsKey(e) {
+    const ul = $("#xsres"), lis = [...ul.querySelectorAll("li[data-i]")];
+    if (e.key === "Escape") { ul.hidden = true; return; }
+    if (!lis.length || ul.hidden) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      xsSel = (xsSel + (e.key === "ArrowDown" ? 1 : -1) + lis.length) % lis.length;
+      lis.forEach((li, i) => li.classList.toggle("sel", i === xsSel));
+      lis[xsSel].scrollIntoView({ block: "nearest" });
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      xsPick(xsItems[xsSel >= 0 ? xsSel : 0]);
+    }
+  }
+  // distrito/concelho → distrito; freguesia → distrito + freguesia; posto → distrito + freguesia + posto
+  function xsPick(p) {
+    if (!p) return;
+    const ul = $("#xsres");
+    ul.hidden = true; $(".xsearch").setAttribute("aria-expanded", "false");
+    $("#xsq").value = p.name; $("#xsq").blur();
+    const code = p.type === "posto" ? p.dicofre : p.code;
+    if (!code) return;
+    const dist = code.slice(0, 2);
+    kpiPick = p.type === "freguesia" ? { id: null, dicofre: p.code } : p.type === "posto" ? { id: p.id, dicofre: p.dicofre } : null;
+    dp.mode = "distrito";
+    if (state.selDistrito === dist && dpReady()) {
+      if (kpiPick) applyKpiPick(); else selectFreg(null);
+      return;
+    }
+    state.selDistrito = dist;
+    loadStats();   // applyKpiPick() corre quando a lista do distrito chegar
+  }
+  const xsClear = () => { $("#xsq").value = ""; $("#xsres").hidden = true; };
+  // por defeito a caixa mostra a localidade onde está (se o utilizador não estiver a escrever)
+  const xsShowLoc = (text) => { if (document.activeElement !== $("#xsq")) $("#xsq").value = text; };
 
   // escolher uma freguesia (na lista ou no mapa do distrito); null = todas
   function selectFreg(code) {

@@ -7,9 +7,9 @@
   <meta name="description" content="Mapa dos preços dos combustíveis em Portugal: postos mais baratos perto de si, na sua freguesia, concelho ou distrito, estatísticas e comparação com o preço do petróleo Brent.">
   <meta name="theme-color" content="#0f766e">
   <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
-  <script src="/assets/theme.js?v=20260930088000"></script>
+  <script src="/assets/theme.js?v=20260930092000"></script>
   <link rel="stylesheet" href="/vendor/leaflet.css">
-  <link rel="stylesheet" href="/assets/app.css?v=20260930088000">
+  <link rel="stylesheet" href="/assets/app.css?v=20260930092000">
 </head>
 <body>
   <svg class="sprite" aria-hidden="true">
@@ -229,7 +229,13 @@
 
       <div class="locbar">
         <button id="sgeo" class="btn primary" type="button"><svg class="i"><use href="#i-locate"/></svg>Usar a minha localização</button>
-        <span id="slocinfo" class="muted">ou clique num distrito no mapa abaixo</span>
+        <!-- pesquisa com autocomplete (dados da BD); por defeito mostra a localidade onde está -->
+        <div class="xsearch" role="combobox" aria-expanded="false" aria-owns="xsres" aria-haspopup="listbox">
+          <svg class="i sicon"><use href="#i-search"/></svg>
+          <input id="xsq" type="search" placeholder="Procurar distrito, concelho, freguesia ou posto…" maxlength="80" autocomplete="off" aria-label="Procurar distrito, concelho, freguesia ou posto" aria-controls="xsres">
+          <ul id="xsres" class="placeres xsres" role="listbox" hidden></ul>
+        </div>
+        <span id="slocinfo" class="muted" hidden></span>
         <label class="range">Raio: <b id="sradiusval">10</b> km
           <input id="sradius" type="range" min="1" max="50" step="1" value="10">
         </label>
@@ -312,6 +318,6 @@
 
   <script src="/vendor/leaflet.js"></script>
   <script src="/vendor/chart.umd.min.js"></script>
-  <script src="/assets/app.js?v=20260930088000"></script>
+  <script src="/assets/app.js?v=20260930092000"></script>
 </body>
 </html>
