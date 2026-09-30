@@ -525,7 +525,7 @@ async def search_places(q: Annotated[str, Query(min_length=2, max_length=80)]):
                     array_position(ARRAY['distrito','concelho','freguesia'], type), length(name), name
            LIMIT 8""", {"like": like, "prefix": prefix})
     stations = await fetch(
-        """SELECT 'posto' AS type, s.id, s.name, concat_ws(' · ', s.brand, s.locality) AS context, s.lat, s.lon
+        """SELECT 'posto' AS type, s.id, s.name, concat_ws(' · ', s.brand, s.locality) AS context, s.lat, s.lon, s.dicofre
            FROM stations s
            WHERE s.search_text LIKE %(like)s
              AND EXISTS (SELECT 1 FROM current_prices x WHERE x.station_id = s.id)

@@ -1648,6 +1648,7 @@
 
   // --- mapa coroplético por distrito
   let choroMap = null, choroLayer = null, choroMe = null, choroFitCode;
+  const choroVisible = () => { const el = $("#choromap"); return !!el && el.offsetWidth > 0 && el.offsetHeight > 0; };
   function choroBounds() {   // a freguesia escolhida, o círculo do raio, o distrito escolhido, ou Portugal inteiro
     let b = null;
     if (state.selDistrito && dp.freg) cd.freg?.eachLayer((l) => { if (l.feature.properties.code === dp.freg) b = l.getBounds(); });
@@ -1694,7 +1695,7 @@
     if (cd.zoomFreg !== dp.freg) {   // zoom à freguesia escolhida (ou de volta ao distrito)
       const first = cd.zoomFreg === undefined;
       cd.zoomFreg = dp.freg;
-      if (!first || dp.freg) choroMap.flyToBounds(choroBounds(), { padding: [12, 12], duration: 0.5 });
+      if ((!first || dp.freg) && choroVisible()) choroMap.flyToBounds(choroBounds(), { padding: [12, 12], duration: 0.5 });
     }
   }
   async function drawChoropleth(rows, unit) {
@@ -1705,8 +1706,13 @@
         doubleClickZoom: false, boxZoom: false, keyboard: false, touchZoom: false, zoomSnap: 0.1,
         zoomAnimation: false, fadeAnimation: false, markerZoomAnimation: false,
       });
-      new ResizeObserver(() => { choroMap.invalidateSize(); if (choroLayer) choroMap.fitBounds(choroBounds(), { padding: [8, 8] }); })
-        .observe($("#choromap"));
+      // escondido (ex.: no separador Mapa) o contentor fica 0×0: enquadrar aí deixa o Leaflet com posição
+      // inválida (NaN). Só enquadrar com tamanho; ao voltar a aparecer este observador enquadra de novo.
+      new ResizeObserver(() => {
+        if (!choroVisible()) return;
+        choroMap.invalidateSize({ pan: false });
+        if (choroLayer) choroMap.fitBounds(choroBounds(), { padding: [8, 8], animate: false });
+      }).observe($("#choromap"));
     }
     const ramp = isDark() ? CHORO.dark : CHORO.light;
     const byCode = Object.fromEntries(rows.map((r) => [r.code, r]));
@@ -1745,7 +1751,8 @@
     const code = state.selDistrito || null, changed = choroFitCode !== undefined && choroFitCode !== code;
     choroFitCode = code;
     const fit = (anim) => {
-      choroMap.invalidateSize();
+      if (!choroVisible()) return;   // escondido: o ResizeObserver enquadra quando voltar a aparecer
+      choroMap.invalidateSize({ pan: false });
       if (anim) choroMap.flyToBounds(choroBounds(), { padding: [12, 12], duration: 0.6 });
       else choroMap.fitBounds(choroBounds(), { padding: [8, 8], animate: false });
     };
