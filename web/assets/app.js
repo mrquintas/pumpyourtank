@@ -1474,7 +1474,7 @@
   };
   async function loadSrv() {
     let s;
-    try { s = await api("status"); } catch (e) { $("#srvfoot").textContent = e.message; return; }
+    try { s = await api("status"); } catch (e) { $("#srvrows").innerHTML = `<dt>Erro</dt><dd>${esc(e.message)}</dd>`; return; }
     const lvl = (p) => (p == null ? "" : p >= 85 ? "p-dear" : p >= 60 ? "p-mid" : "p-cheap");
     const row = (ic, label, val, cls = "") => `<dt><svg class="i"><use href="#${ic}"/></svg>${label}</dt><dd class="${cls}">${val}</dd>`;
     $("#srvrows").innerHTML =
@@ -1482,7 +1482,6 @@
       + row("i-ram", "RAM", `${nf(s.ram_pct, 0)}%`, lvl(s.ram_pct))
       + row("i-power", "Ligado há", fmtUptime(s.uptime_s))
       + row("i-users", "Online", nf(s.online_5min, 0));   // visitantes distintos nos últimos 5 min
-    $("#srvfoot").textContent = `${nf(s.ram_total_mb / 1024, 1)} GB de RAM · ${new Date().toLocaleTimeString("pt-PT")}`;
   }
   function setSrvOpen(open) {
     $("#srvcard").hidden = !open;
