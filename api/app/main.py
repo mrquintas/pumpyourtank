@@ -4,6 +4,7 @@ Todos os dados vêm da base de dados PostgreSQL/PostGIS alimentada pelo coletor.
 A ligação usa o utilizador `pmt_reader`, que apenas tem permissões de SELECT
 e transações read-only com statement_timeout.
 """
+import asyncio
 import logging
 import os
 import time
@@ -59,6 +60,25 @@ def client_ip(request: Request) -> str:
     return request.client.host if request.client else "?"
 
 
+# ------------------------------------------------------------ contagem de visitantes (só em memória)
+# Guarda apenas um hash do IP, por dia; o healthcheck do Docker (loopback) não conta.
+_LOCAL_IPS = {"127.0.0.1", "::1", "?"}
+_visit_day = None
+_visit_ips: set[int] = set()
+_requests_today = 0
+
+
+def _count_visit(ip: str) -> None:
+    global _visit_day, _visit_ips, _requests_today
+    if ip in _LOCAL_IPS:
+        return
+    today = datetime.now().date()
+    if today != _visit_day:
+        _visit_day, _visit_ips, _requests_today = today, set(), 0
+    _visit_ips.add(hash(ip))
+    _requests_today += 1
+
+
 @app.middleware("http")
 async def rate_limit_and_headers(request: Request, call_next):
     global _last_sweep
@@ -71,6 +91,7 @@ async def rate_limit_and_headers(request: Request, call_next):
         return JSONResponse({"detail": "Demasiados pedidos. Tente novamente dentro de instantes."},
                             status_code=429, headers={"Retry-After": "10"})
     _buckets[ip] = (tokens - 1, now)
+    _count_visit(ip)
     if now - _last_sweep > 300:  # limpa IPs inativos
         _last_sweep = now
         for k in [k for k, (_, t) in _buckets.items() if now - t > 600]:
@@ -121,6 +142,50 @@ Lat = Annotated[float, Query(ge=36.5, le=42.5)]
 Lon = Annotated[float, Query(ge=-10.0, le=-6.0)]
 FuelId = Annotated[int, Query(ge=1, le=99999)]
 DISTRITO_RE, CONCELHO_RE, FREGUESIA_RE = r"^\d{2}$", r"^\d{4}$", r"^\d{6}$"
+
+
+# ------------------------------------------------------------ estado do servidor (painel de controlo)
+# O /proc do contentor mostra os valores do anfitrião (a VM): CPU, memória e tempo ligado.
+_cpu_prev: tuple[int, int, float] | None = None
+
+
+def _cpu_times() -> tuple[int, int]:
+    with open("/proc/stat") as f:
+        vals = [int(v) for v in f.readline().split()[1:]]
+    return sum(vals), vals[3] + (vals[4] if len(vals) > 4 else 0)   # total, idle + iowait
+
+
+@app.get("/api/status")
+async def server_status():
+    global _cpu_prev
+    now = time.monotonic()
+    t1 = _cpu_times()
+    if _cpu_prev is None or now - _cpu_prev[2] > 120:   # sem amostra recente: medir 0,3 s
+        t0 = t1
+        await asyncio.sleep(0.3)
+        t1 = _cpu_times()
+    else:
+        t0 = _cpu_prev[:2]
+    _cpu_prev = (*t1, time.monotonic())
+    dt = t1[0] - t0[0]
+    cpu = round(100 * (1 - (t1[1] - t0[1]) / dt), 1) if dt > 0 else None
+    mem = {}
+    with open("/proc/meminfo") as f:
+        for line in f:
+            k, v = line.split(":", 1)
+            mem[k] = int(v.split()[0])
+    with open("/proc/uptime") as f:
+        uptime = float(f.read().split()[0])
+    online = sum(1 for ip, (_, t) in _buckets.items() if ip not in _LOCAL_IPS and now - t < 300)
+    return {
+        "cpu_pct": cpu,
+        "ram_pct": round(100 * (1 - mem["MemAvailable"] / mem["MemTotal"]), 1),
+        "ram_total_mb": mem["MemTotal"] // 1024,
+        "uptime_s": int(uptime),
+        "online_5min": online,
+        "visitors_today": len(_visit_ips),
+        "requests_today": _requests_today,
+    }
 
 
 # ------------------------------------------------------------ endpoints
