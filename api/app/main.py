@@ -66,6 +66,9 @@ _LOCAL_IPS = {"127.0.0.1", "::1", "?"}
 _visit_day = None
 _visit_ips: set[int] = set()
 _requests_today = 0
+# "Online" = IPs com algum pedido à API nos últimos ONLINE_WINDOW segundos
+# (calculado só quando alguém abre o painel de estado; nada corre em segundo plano).
+ONLINE_WINDOW = 120
 
 
 def _count_visit(ip: str) -> None:
@@ -176,13 +179,13 @@ async def server_status():
             mem[k] = int(v.split()[0])
     with open("/proc/uptime") as f:
         uptime = float(f.read().split()[0])
-    online = sum(1 for ip, (_, t) in _buckets.items() if ip not in _LOCAL_IPS and now - t < 300)
+    online = sum(1 for ip, (_, t) in _buckets.items() if ip not in _LOCAL_IPS and now - t < ONLINE_WINDOW)
     return {
         "cpu_pct": cpu,
         "ram_pct": round(100 * (1 - mem["MemAvailable"] / mem["MemTotal"]), 1),
         "ram_total_mb": mem["MemTotal"] // 1024,
         "uptime_s": int(uptime),
-        "online_5min": online,
+        "online": online,
         "visitors_today": len(_visit_ips),
         "requests_today": _requests_today,
     }
