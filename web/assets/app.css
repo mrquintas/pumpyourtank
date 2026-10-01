@@ -9,6 +9,10 @@
   --accent: #0f766e;
   --accent-ink: #ffffff;
   --accent-soft: #e2f3f0;
+  --accent-2: #0e7490;            /* fim do gradiente do cartão "Sabia que" */
+  --accent-rgb: 15, 118, 110;     /* para sombras/transparências */
+  --accent-rgb2: 15, 118, 110;
+  --accent-hi: #0f766e;           /* destaque claro sobre fundo escuro (só no tema escuro) */
   --cheap: #15803d;
   --mid: #b45309;
   --dear: #b91c1c;
@@ -19,7 +23,7 @@
   --glass: rgba(255, 255, 255, .82);
   --glass-line: rgba(16, 24, 22, .08);
   --pill-bg: var(--accent); --pill-ink: #ffffff; --pill-line: var(--accent);
-  --primary-bg: var(--accent); --primary-ink: #ffffff; --primary-glow: 0 8px 24px rgba(15, 118, 110, .30);
+  --primary-bg: var(--accent); --primary-ink: #ffffff; --primary-glow: 0 8px 24px rgba(var(--accent-rgb), .30);
   --card-sheen: none;
   --radius: 14px;
   --top-h: 60px;
@@ -35,7 +39,11 @@
   --line: rgba(255, 255, 255, .08);
   --accent: #34d399;
   --accent-ink: #052e1c;
-  --accent-soft: rgba(52, 211, 153, .12);
+  --accent-rgb: 52, 211, 153;
+  --accent-rgb2: 16, 185, 129;
+  --accent-hi: #6ee7b7;
+  --accent-grad: linear-gradient(135deg, #4ade80 0%, #10b981 100%);
+  --accent-soft: rgba(var(--accent-rgb), .12);
   --cheap: #4ade80;
   --mid: #fbbf24;
   --dear: #f87171;
@@ -45,11 +53,46 @@
   --shadow: 0 1px 0 rgba(255, 255, 255, .04) inset, 0 12px 32px -12px rgba(0, 0, 0, .7);
   --glass: rgba(18, 18, 21, .72);
   --glass-line: rgba(255, 255, 255, .09);
-  --pill-bg: rgba(52, 211, 153, .14); --pill-ink: #6ee7b7; --pill-line: rgba(52, 211, 153, .45);
-  --primary-bg: linear-gradient(135deg, #4ade80 0%, #10b981 100%); --primary-ink: #052e1c;
-  --primary-glow: 0 0 0 1px rgba(52, 211, 153, .35), 0 10px 30px -10px rgba(16, 185, 129, .5);
+  --pill-bg: rgba(var(--accent-rgb), .14); --pill-ink: var(--accent-hi); --pill-line: rgba(var(--accent-rgb), .45);
+  --primary-bg: var(--accent-grad); --primary-ink: var(--accent-ink);
+  --primary-glow: 0 0 0 1px rgba(var(--accent-rgb), .35), 0 10px 30px -10px rgba(var(--accent-rgb2), .5);
   --card-sheen: linear-gradient(180deg, rgba(255, 255, 255, .035), rgba(255, 255, 255, 0) 38%);
   color-scheme: dark;
+}
+
+/* ---------------- cores de destaque (data-palette, definido por theme.js); "verde" é o padrão acima */
+:root:not([data-theme="dark"])[data-palette="azul"] {
+  --accent: #1d4ed8; --accent-soft: #e3ebfd; --accent-2: #4338ca;
+  --accent-rgb: 29, 78, 216; --accent-rgb2: 29, 78, 216;
+  --s-fuel: #2563eb; --s-brent: #d97706; --me: #c026d3;
+}
+:root[data-theme="dark"][data-palette="azul"] {
+  --accent: #60a5fa; --accent-ink: #0b1b3a; --accent-hi: #93c5fd;
+  --accent-rgb: 96, 165, 250; --accent-rgb2: 59, 130, 246;
+  --accent-grad: linear-gradient(135deg, #60a5fa 0%, #3b82f6 100%);
+  --s-fuel: #3b82f6; --s-brent: #fbbf24; --me: #f472b6;
+}
+:root:not([data-theme="dark"])[data-palette="violeta"] {
+  --accent: #6d28d9; --accent-soft: #efe8fd; --accent-2: #a21caf;
+  --accent-rgb: 109, 40, 217; --accent-rgb2: 109, 40, 217;
+  --s-fuel: #7c3aed;
+}
+:root[data-theme="dark"][data-palette="violeta"] {
+  --accent: #a78bfa; --accent-ink: #1e1038; --accent-hi: #c4b5fd;
+  --accent-rgb: 167, 139, 250; --accent-rgb2: 139, 92, 246;
+  --accent-grad: linear-gradient(135deg, #a78bfa 0%, #8b5cf6 100%);
+  --s-fuel: #8b5cf6;
+}
+:root:not([data-theme="dark"])[data-palette="dourado"] {
+  --accent: #a16207; --accent-soft: #fbf3dc; --accent-2: #854d0e;
+  --accent-rgb: 161, 98, 7; --accent-rgb2: 161, 98, 7;
+  --s-fuel: #ca8a04;
+}
+:root[data-theme="dark"][data-palette="dourado"] {
+  --accent: #f2c14e; --accent-ink: #2a1d00; --accent-hi: #fde68a;
+  --accent-rgb: 242, 193, 78; --accent-rgb2: 212, 160, 23;
+  --accent-grad: linear-gradient(135deg, #f7d774 0%, #d4a017 100%);
+  --s-fuel: #e0a82e;
 }
 
 * { box-sizing: border-box; }
@@ -92,6 +135,7 @@ select:focus-visible, input:focus-visible, button:focus-visible { outline: 2px s
 .mainnav button.active { background: var(--pill-bg); color: var(--pill-ink); box-shadow: inset 0 0 0 1px var(--pill-line); }
 .topctl { margin-left: auto; display: flex; align-items: center; gap: 10px; }
 .updated { color: var(--muted); font-size: .78rem; white-space: nowrap; }
+@media (max-width: 1100px) { .updated { display: none; } }   /* com 3 secções no menu não há espaço no topo */
 .seg { display: inline-flex; background: var(--card-2); border: 1px solid var(--line); border-radius: 10px; padding: 3px; gap: 2px; }
 .seg button { border: 0; background: none; cursor: pointer; border-radius: 7px; padding: 5px 11px; font-weight: 700; font-size: .88rem; color: var(--muted); }
 .seg button.active { background: var(--card); color: var(--accent); box-shadow: 0 1px 3px rgba(0, 0, 0, .12); }
@@ -113,6 +157,8 @@ select:focus-visible, input:focus-visible, button:focus-visible { outline: 2px s
 .themebtn .ic-sun { display: none; }
 :root[data-theme="dark"] .themebtn .ic-sun { display: block; }
 :root[data-theme="dark"] .themebtn .ic-moon { display: none; }
+/* cor de destaque: cada clique passa à cor seguinte */
+.palbtn .sw { width: 16px; height: 16px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--card), 0 0 0 3px rgba(var(--accent-rgb), .55); }
 .btn {
   display: inline-flex; align-items: center; gap: 8px; border-radius: 10px; padding: 9px 14px; cursor: pointer;
   border: 1px solid var(--line); background: var(--card); font-size: .9rem; text-decoration: none; color: var(--text);
@@ -298,15 +344,15 @@ select:focus-visible, input:focus-visible, button:focus-visible { outline: 2px s
 :root:not([data-theme="dark"]) .pills .pill-more.active select { color: #fff; }
 .insight {
   display: flex; align-items: center; gap: 14px; border-radius: var(--radius); padding: 14px 16px;
-  background: linear-gradient(90deg, var(--accent), #0e7490); color: #fff;
+  background: linear-gradient(90deg, var(--accent), var(--accent-2)); color: #fff;
 }
 :root[data-theme="dark"] .insight {
-  background: linear-gradient(120deg, rgba(52, 211, 153, .16), rgba(16, 185, 129, .06) 60%, rgba(52, 211, 153, .03));
-  border: 1px solid rgba(52, 211, 153, .28); color: var(--text);
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, .02) inset, 0 20px 40px -24px rgba(16, 185, 129, .45);
+  background: linear-gradient(120deg, rgba(var(--accent-rgb), .16), rgba(var(--accent-rgb2), .06) 60%, rgba(var(--accent-rgb), .03));
+  border: 1px solid rgba(var(--accent-rgb), .28); color: var(--text);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, .02) inset, 0 20px 40px -24px rgba(var(--accent-rgb2), .45);
 }
-:root[data-theme="dark"] .insight .bulb { color: #6ee7b7; }
-:root[data-theme="dark"] .insight .ilabel { color: #6ee7b7; opacity: 1; }
+:root[data-theme="dark"] .insight .bulb { color: var(--accent-hi); }
+:root[data-theme="dark"] .insight .ilabel { color: var(--accent-hi); opacity: 1; }
 :root[data-theme="dark"] .inav .iconbtn { background: rgba(255, 255, 255, .06); border-color: rgba(255, 255, 255, .08); }
 .insight .bulb { width: 26px; height: 26px; }
 .itext { flex: 1; min-width: 0; font-size: .98rem; }
@@ -390,6 +436,10 @@ select:focus-visible, input:focus-visible, button:focus-visible { outline: 2px s
 .srvrows dt { display: flex; align-items: center; gap: 7px; color: var(--muted); }
 .srvrows dt svg.i { width: 15px; height: 15px; }
 .srvrows dd { margin: 0; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+.srvrows dd.online { display: flex; align-items: center; justify-content: flex-end; }
+.srvrows .devs { display: inline-flex; align-items: center; gap: 3px; margin-right: 10px; color: var(--muted); font-weight: 600; }
+.srvrows .devs svg.i { width: 14px; height: 14px; }
+.srvrows .devs svg.i + svg.i { margin-left: 6px; }
 .srvfoot { margin-top: 9px; font-size: .68rem; color: var(--muted); }
 @media (max-width: 760px) { .srvbox { right: 12px; bottom: calc(var(--bottom-h) + 12px); } }
 /* pesquisa com autocomplete na barra das Estatísticas */
@@ -609,3 +659,39 @@ select:focus-visible, input:focus-visible, button:focus-visible { outline: 2px s
 :root[data-theme="dark"] .searchbox input,
 :root[data-theme="dark"] .chip select,
 :root[data-theme="dark"] .pills .pill-more select { background: none; }
+
+/* ---------------- ajuda */
+.helpinner { max-width: 920px; }
+.helptoc { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 16px; }
+.helptoc a {
+  padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--card);
+  color: var(--text); text-decoration: none; font-size: .85rem; font-weight: 600;
+}
+.helptoc a:hover { border-color: var(--accent); color: var(--accent); }
+.helpsec { margin-bottom: 16px; scroll-margin-top: 12px; line-height: 1.6; }
+.helpsec h2 { margin: 0 0 8px; font-size: 1.2rem; }
+.helpsec p { margin: 0 0 10px; }
+.helpsec ul, .helpsec ol { margin: 0; padding-left: 22px; }
+.helpsec li { margin: 4px 0; }
+.helpsec ol.steps li::marker { color: var(--accent); font-weight: 700; }
+.helpsec figure { margin: 4px 0 14px; }
+.helpsec figure img { display: block; width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--line); background: var(--card-2); }
+.helpsec figure.small img { width: auto; max-width: 100%; }
+.helpsec figcaption { font-size: .8rem; color: var(--muted); margin-top: 6px; }
+.helpsec .tip { margin: 10px 0 0; padding: 8px 12px; border-radius: 10px; background: var(--accent-soft); font-size: .9rem; }
+.helpsec .c-cheap { color: var(--cheap); font-weight: 700; }
+.helpsec .c-dear { color: var(--dear); font-weight: 700; }
+.helpcards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin-top: 6px; }
+.helpcard {
+  display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; align-items: center; text-align: left; cursor: pointer;
+  padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--card-2); color: var(--text);
+}
+.helpcard:hover { border-color: var(--accent); }
+.helpcard svg.i { grid-row: span 2; width: 22px; height: 22px; color: var(--accent); }
+.helpcard span { font-size: .84rem; color: var(--muted); }
+.helpphones { display: grid; grid-template-columns: repeat(2, minmax(0, 260px)); gap: 14px; justify-content: center; }
+.helpsec details { border-top: 1px solid var(--line); padding: 10px 0; }
+.helpsec details:last-of-type { padding-bottom: 0; }
+.helpsec summary { cursor: pointer; font-weight: 600; }
+.helpsec summary::marker { color: var(--accent); }
+.helpsec details p { margin: 8px 0 0; color: var(--muted); }

@@ -7,9 +7,9 @@
   <meta name="description" content="Mapa dos preços dos combustíveis em Portugal: postos mais baratos perto de si, na sua freguesia, concelho ou distrito, estatísticas e comparação com o preço do petróleo Brent.">
   <meta name="theme-color" content="#0f766e">
   <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
-  <script src="/assets/theme.js?v=20260930102000"></script>
+  <script src="/assets/theme.js?v=20261001163000"></script>
   <link rel="stylesheet" href="/vendor/leaflet.css">
-  <link rel="stylesheet" href="/assets/app.css?v=20260930102000">
+  <link rel="stylesheet" href="/assets/app.css?v=20261001183000">
 </head>
 <body>
   <svg class="sprite" aria-hidden="true">
@@ -30,6 +30,9 @@
     <symbol id="i-ram" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="2" y="7" width="20" height="10" rx="1.5"/><path d="M6 11v2m4-2v2m4-2v2m4-2v2M5 17v2m14-2v2"/></g></symbol>
     <symbol id="i-power" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v8"/><path d="M6.3 7.2a8 8 0 1 0 11.4 0"/></g></symbol>
     <symbol id="i-users" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="8" r="3.2"/><path d="M3 20a6 6 0 0 1 12 0M16 11a3 3 0 1 0 0-6M21 20a5 5 0 0 0-4-4.9"/></g></symbol>
+    <symbol id="i-desktop" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></g></symbol>
+    <symbol id="i-mobile" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/></g></symbol>
+    <symbol id="i-help" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"/><path d="M9.3 9.2a2.8 2.8 0 0 1 5.4.9c0 1.9-2.7 2.5-2.7 4.2M12 17.4h.01"/></g></symbol>
     <symbol id="i-eye" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></g></symbol>
     <symbol id="i-gmaps" viewBox="0 0 24 24"><path d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7Z" fill="#34a853"/><path d="M12 9V2a7 7 0 0 1 7 7Z" fill="#ea4335"/><path d="M12 9H5a7 7 0 0 1 7-7Z" fill="#4285f4"/><path d="M12 9H5c0 1.6.6 3.4 1.5 5.1Z" fill="#fbbc04"/><circle cx="12" cy="9" r="2.6" fill="#fff"/></symbol>
     <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v14m-6-6 6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
@@ -46,6 +49,7 @@
     <nav class="mainnav" aria-label="Secções">
       <button type="button" data-view="estatisticas" class="active"><svg class="i"><use href="#i-chart"/></svg>Estatísticas</button>
       <button type="button" data-view="mapa"><svg class="i"><use href="#i-map"/></svg>Mapa</button>
+      <button type="button" data-view="ajuda"><svg class="i"><use href="#i-help"/></svg>Ajuda</button>
     </nav>
     <div class="topctl">
       <span class="updated" id="updated"></span>
@@ -56,6 +60,7 @@
       <button type="button" id="theme" class="iconbtn themebtn" aria-label="Mudar tema" title="Tema claro / escuro">
         <svg class="i ic-moon"><use href="#i-moon"/></svg><svg class="i ic-sun"><use href="#i-sun"/></svg>
       </button>
+      <button type="button" id="palbtn" class="iconbtn palbtn" aria-label="Mudar a cor do tema" title="Cor do tema"><span class="sw"></span></button>
     </div>
   </header>
 
@@ -324,9 +329,134 @@
     </div>
   </main>
 
+  <!-- ============================== AJUDA ============================== -->
+  <main id="view-ajuda" class="statspage helppage" hidden>
+    <div class="statsinner helpinner">
+      <div class="statshead">
+        <div>
+          <h1>Ajuda</h1>
+          <p class="muted">Como funciona o PumpYourTank e como tirar partido dele para abastecer mais barato.</p>
+        </div>
+      </div>
+
+      <nav class="helptoc" aria-label="Nesta página">
+        <a href="#h-oque">O que é</a><a href="#h-estat">Estatísticas</a><a href="#h-zona">Explorar por zona</a>
+        <a href="#h-mapa">Mapa</a><a href="#h-posto">Ficha do posto</a><a href="#h-mobile">No telemóvel</a>
+        <a href="#h-pers">Personalizar</a><a href="#h-faq">Perguntas frequentes</a>
+      </nav>
+
+      <section class="sbox helpsec" id="h-oque">
+        <h2>O que é o PumpYourTank</h2>
+        <p>O PumpYourTank mostra os preços dos combustíveis de todos os postos de <b>Portugal Continental</b>, com base nos dados públicos da
+          <a href="https://precoscombustiveis.dgeg.gov.pt" target="_blank" rel="noopener">DGEG</a> (Direção-Geral de Energia e Geologia).
+          Os preços são recolhidos <b>de hora a hora</b> e guardados, para mostrar como evoluem ao longo do tempo e compará-los com o petróleo Brent.</p>
+        <div class="helpcards">
+          <button type="button" class="helpcard" data-goto="estatisticas"><svg class="i"><use href="#i-chart"/></svg><b>Estatísticas</b><span>O panorama do país e da sua zona: médias, rankings, tendências.</span></button>
+          <button type="button" class="helpcard" data-goto="mapa"><svg class="i"><use href="#i-map"/></svg><b>Mapa</b><span>Todos os postos no mapa, para encontrar o mais barato perto de si.</span></button>
+        </div>
+      </section>
+
+      <section class="sbox helpsec" id="h-estat">
+        <h2>Estatísticas</h2>
+        <figure><img src="/assets/help/estatisticas.webp" width="1280" height="800" loading="lazy" decoding="async" alt="Página de Estatísticas com os botões de combustível, o cartão Sabia que, os cartões de preço e o gráfico Brent vs. combustível">
+          <figcaption>A página inicial: escolha o combustível e veja o resumo nacional.</figcaption></figure>
+        <ol class="steps">
+          <li><b>Escolha o combustível</b> nos botões do topo (Gasóleo, Gasolina 95, Gasolina 98, GPL). Os restantes estão em <b>Mais…</b>.</li>
+          <li><b>Sabia que…</b> mostra curiosidades calculadas com os dados do dia. Use ‹ › para passar à seguinte.</li>
+          <li>Os <b>cartões</b> mostram o preço médio, o posto mais barato e o mais caro do país (clique para abrir o posto), o Brent e a variação a 30 dias.</li>
+          <li>O gráfico <b>Brent vs. combustível</b> compara os dois. Alterne entre <b>Preço</b> e <b>Variação %</b> e escolha o período (1D a Tudo). Passe o rato, ou o dedo, por cima do gráfico para ver os valores.</li>
+          <li><b>Preço médio oficial por combustível</b>: a média diária, mensal ou anual publicada pela DGEG. Clique nos nomes para mostrar ou esconder cada combustível.</li>
+          <li><b>Dia mais barato para abastecer</b>: o dia da semana que costuma ser mais barato, no país ou na sua zona.</li>
+        </ol>
+      </section>
+
+      <section class="sbox helpsec" id="h-zona">
+        <h2>Explorar por zona</h2>
+        <figure><img src="/assets/help/distrito.webp" width="1280" height="800" loading="lazy" decoding="async" alt="Secção Explorar por distrito com Lisboa selecionado: mapa do distrito com os postos, ranking dos distritos e lista de freguesias">
+          <figcaption>Com um distrito escolhido (aqui Lisboa), o mapa, o ranking e as listas mostram só essa zona.</figcaption></figure>
+        <ol class="steps">
+          <li>Carregue em <b>Usar a minha localização</b> ou <b>pesquise</b> um distrito, concelho, freguesia ou posto. Com a localização, o <b>raio</b> (em km) define a zona.</li>
+          <li>No <b>mapa por distrito</b>, a cor indica o preço médio: mais clara é mais barato. Clique num distrito para o escolher.</li>
+          <li>O <b>ranking dos distritos</b> ordena-os do mais barato para o mais caro.</li>
+          <li>Em <b>Freguesias</b>, escolha uma para filtrar os postos.</li>
+          <li>Em <b>Postos</b>, ordene por <b>Preço</b>, <b>Localidade</b> ou <b>Distância</b>, e clique num posto para ver a sua <b>ficha</b>.</li>
+          <li>Veja ainda o <b>preço médio por marca</b> e os <b>concelhos</b> mais baratos e mais caros.</li>
+        </ol>
+        <p class="tip">Para limpar uma seleção, use o <b>✕</b> ao lado do título de cada cartão.</p>
+      </section>
+
+      <section class="sbox helpsec" id="h-mapa">
+        <h2>Mapa</h2>
+        <figure><img src="/assets/help/melhores.webp" width="1280" height="800" loading="lazy" decoding="async" alt="Mapa de Lisboa com os postos coloridos e o painel Melhores postos aberto, ordenado pelo preço">
+          <figcaption>Com a localização ativa e o painel <b>Melhores postos</b> aberto.</figcaption></figure>
+        <ul>
+          <li>Cada ponto é um posto. A cor vai do <span class="c-cheap">verde (mais barato)</span> ao <span class="c-dear">vermelho (mais caro)</span>.</li>
+          <li>Use a <b>pesquisa</b> para ir para uma freguesia, concelho ou posto, ou o botão <b>➤</b> para centrar o mapa em si.</li>
+          <li><b>Melhores postos</b> abre a lista ordenada pelo preço. Pode ver os postos <b>No mapa</b> (a área visível), <b>Perto</b> (dentro do raio), na <b>Freguesia</b>, no <b>Concelho</b>, no <b>Distrito</b> ou no <b>País</b>, e filtrar por marca ou tipo de posto.</li>
+          <li>O <b>Resumo da área visível</b> (em baixo) mostra o preço mínimo, a média, o máximo e o número de postos na parte do mapa que está a ver.</li>
+          <li>O botão de <b>camadas</b> (canto inferior direito) muda o fundo do mapa: Cinzento claro, Cinzento escuro, Ruas, Relevo ou Satélite.</li>
+        </ul>
+      </section>
+
+      <section class="sbox helpsec" id="h-posto">
+        <h2>Ficha do posto</h2>
+        <figure><img src="/assets/help/posto.webp" width="1280" height="800" loading="lazy" decoding="async" alt="Ficha de um posto com a morada, o preço atual, a tabela de preços de todos os combustíveis e o histórico">
+          <figcaption>Clique num posto, no mapa ou numa lista, para abrir a ficha.</figcaption></figure>
+        <ul>
+          <li><b>Morada</b>, marca e tipo de posto, e o preço do combustível escolhido.</li>
+          <li><b>Preços atuais</b> de todos os combustíveis, com a diferença para a média e a data em que o posto os comunicou.</li>
+          <li><b>Histórico de preços</b> do posto, comparado com a média nacional.</li>
+          <li><b>Horário</b> e <b>serviços</b>, quando o posto os disponibiliza.</li>
+          <li><b>Como chegar</b>: clique no nome do posto, no topo da ficha, para abrir o caminho no Google Maps.</li>
+        </ul>
+      </section>
+
+      <section class="sbox helpsec" id="h-mobile">
+        <h2>No telemóvel</h2>
+        <div class="helpphones">
+          <figure><img src="/assets/help/mobile-estatisticas.webp" width="585" height="996" loading="lazy" decoding="async" alt="Estatísticas no telemóvel, com a barra de navegação em baixo"><figcaption>Estatísticas</figcaption></figure>
+          <figure><img src="/assets/help/mobile-mapa.webp" width="585" height="996" loading="lazy" decoding="async" alt="Mapa no telemóvel com a pesquisa, os combustíveis e o resumo da área visível"><figcaption>Mapa</figcaption></figure>
+        </div>
+        <ul>
+          <li>A <b>barra em baixo</b> muda entre Estatísticas, Mapa e Ajuda.</li>
+          <li>No mapa, use dois dedos para aproximar e toque num ponto para abrir o posto.</li>
+          <li>Para o ter à mão como uma app, abra o menu do browser e escolha <b>Adicionar ao ecrã principal</b>.</li>
+        </ul>
+      </section>
+
+      <section class="sbox helpsec" id="h-pers">
+        <h2>Personalizar</h2>
+        <figure class="small"><img src="/assets/help/topo.webp" width="441" height="59" loading="lazy" decoding="async" alt="Botões do canto superior direito: moeda, tema claro ou escuro e cor"></figure>
+        <ul>
+          <li><b>€ / $</b>: preços em euros ou em dólares (câmbio do BCE).</li>
+          <li><b>☾ / ☀</b>: tema claro ou escuro.</li>
+          <li><b>● Cor</b>: cada clique muda a cor do site, de Verde para Azul, Violeta e Dourado.</li>
+          <li>O combustível, a moeda, o tema, a cor e a localização ficam guardados <b>só neste browser</b>.</li>
+        </ul>
+      </section>
+
+      <section class="sbox helpsec" id="h-faq">
+        <h2>Perguntas frequentes</h2>
+        <details><summary>De onde vêm os preços?</summary>
+          <p>Da DGEG. Cada posto comunica os seus preços à DGEG e o PumpYourTank recolhe-os de hora a hora. Um preço pode não refletir uma alteração muito recente feita no posto.</p></details>
+        <details><summary>Porque é que um posto mostra um preço com data antiga?</summary>
+          <p>A data ao lado de cada preço é a da última vez que o posto o comunicou. Se o posto não atualizou, o preço mantém-se.</p></details>
+        <details><summary>Quando foram atualizados os dados?</summary>
+          <p>Em ecrãs largos, o canto superior direito mostra "Atualizado há …". A recolha corre de hora a hora.</p></details>
+        <details><summary>A minha localização é guardada?</summary>
+          <p>Fica guardada só no seu browser, para a próxima visita. É enviada ao servidor apenas para calcular distâncias e escolher a zona, e não é guardada na base de dados.</p></details>
+        <details><summary>E os Açores e a Madeira?</summary>
+          <p>Por agora, o site cobre apenas Portugal Continental.</p></details>
+        <details><summary>Posso partilhar o mapa?</summary>
+          <p>Sim. O endereço terminado em <b>#mapa</b> abre diretamente o mapa, e <b>#ajuda</b> abre esta página.</p></details>
+      </section>
+    </div>
+  </main>
+
   <nav class="bottomnav" aria-label="Secções">
     <button type="button" data-view="estatisticas" class="active"><svg class="i"><use href="#i-chart"/></svg>Estatísticas</button>
     <button type="button" data-view="mapa"><svg class="i"><use href="#i-map"/></svg>Mapa</button>
+    <button type="button" data-view="ajuda"><svg class="i"><use href="#i-help"/></svg>Ajuda</button>
   </nav>
 
   <dialog id="station" class="modal">
@@ -336,6 +466,6 @@
 
   <script src="/vendor/leaflet.js"></script>
   <script src="/vendor/chart.umd.min.js"></script>
-  <script src="/assets/app.js?v=20261001134500"></script>
+  <script src="/assets/app.js?v=20261001180000"></script>
 </body>
 </html>

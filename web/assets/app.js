@@ -15,7 +15,17 @@
   };
   // Mapa: do mais barato (verde) ao mais caro (vermelho)
   const PRICE_RAMP = ["#1a9850", "#66bd63", "#a6d96a", "#fdae61", "#f46d43", "#d73027"];
-  const CHORO = { light: ["#d7efeb", "#a6dbd2", "#6fc0b3", "#3a9e91", "#0f766e"], dark: ["#17403b", "#1f5d56", "#2a7d73", "#3aa294", "#6fd6c6"] };
+  // mapa por distrito: uma escala por cor de destaque (data-palette)
+  const CHORO = {
+    verde: { light: ["#d7efeb", "#a6dbd2", "#6fc0b3", "#3a9e91", "#0f766e"], dark: ["#17403b", "#1f5d56", "#2a7d73", "#3aa294", "#6fd6c6"] },
+    azul: { light: ["#dbe7fb", "#a9c5f3", "#6f9de8", "#3b74d9", "#1d4ed8"], dark: ["#152544", "#1e3a6b", "#2a5296", "#3b6fc4", "#7fb0f5"] },
+    violeta: { light: ["#ece4fb", "#cfbdf5", "#a98bea", "#8257dc", "#6d28d9"], dark: ["#251a42", "#36256a", "#4b3394", "#6a4cc0", "#b9a2f7"] },
+    dourado: { light: ["#fbf1d6", "#f3dc9c", "#e3bd5c", "#c9962a", "#a16207"], dark: ["#3a2c0c", "#5a4312", "#80601a", "#b08626", "#f2c14e"] },
+  };
+  // ordem do botão de cor; valor = cor da barra do browser (meta theme-color)
+  const PALETTES = { verde: "#0f766e", azul: "#1d4ed8", violeta: "#6d28d9", dourado: "#a16207" };
+  const VIEWS = { estatisticas: "Estatísticas", mapa: "Mapa", ajuda: "Ajuda" };   // vistas e títulos da página
+  const PALETTE_NAMES = { verde: "Verde", azul: "Azul", violeta: "Violeta", dourado: "Dourado" };
   const BARREL_L = 158.987;
   const TANK_L = 50;
   const PT_CENTER = [39.6, -8.0];
@@ -62,6 +72,7 @@
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => (
     { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const isDark = () => document.documentElement.dataset.theme === "dark";
+  const palette = () => (PALETTES[document.documentElement.dataset.palette] ? document.documentElement.dataset.palette : "verde");
   const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
   const usd = () => state.currency === "USD" && state.fx;
   const sym = () => (usd() ? "$" : "€");
@@ -91,7 +102,7 @@
   async function api(path, params = {}) {
     const qs = new URLSearchParams();
     for (const [k, v] of Object.entries(params)) if (v !== null && v !== undefined && v !== "") qs.set(k, v);
-    const res = await fetch(`/api/${path}${qs.toString() ? "?" + qs : ""}`, { headers: { Accept: "application/json" } });
+    const res = await fetch(`/api/${path}${qs.toString() ? "?" + qs : ""}`, { headers: { Accept: "application/json", "X-Client-Id": clientId } });
     let body = null;
     try { body = await res.json(); } catch { /* ignore */ }
     if (!res.ok) throw new Error((body && body.detail) || `Erro ${res.status}`);
@@ -102,6 +113,16 @@
     get(k, d) { try { const v = localStorage.getItem("pmt." + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
     set(k, v) { try { localStorage.setItem("pmt." + k, JSON.stringify(v)); } catch { /* ignore */ } },
   };
+  // id aleatório deste browser (só para contar equipamentos online atrás do mesmo IP; não identifica a pessoa)
+  const clientId = (() => {
+    let id = store.get("cid", null);
+    if (typeof id !== "string" || !/^[A-Za-z0-9-]{8,40}$/.test(id)) {
+      id = crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now().toString(36);
+      store.set("cid", id);
+    }
+    return id;
+  })();
+
   const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
 
   function fillSelect(sel, items, placeholder, selected) {
@@ -329,8 +350,8 @@
     let saved = store.get("loc", null);
     if (isFinite(parseFloat(hLat)) && isFinite(parseFloat(hLon))) saved = { lat: parseFloat(hLat), lon: parseFloat(hLon) };
     if (saved && typeof saved.lat === "number") await setLocation(saved.lat, saved.lon, "guardada");
-    // página inicial: Estatísticas. O Mapa abre com #mapa (refresh no mapa mantém-se no mapa).
-    showView(hView === "mapa" ? "mapa" : "estatisticas");
+    // página inicial: Estatísticas. O Mapa abre com #mapa e a Ajuda com #ajuda (o refresh mantém a vista).
+    showView(hView);
     loadMapData().catch((e) => console.error(e));
   }
 
@@ -366,8 +387,20 @@
 
   function bind() {
     $$(".mainnav button, .bottomnav button").forEach((b) => b.addEventListener("click", () => showView(b.dataset.view)));
+    // Ajuda: o índice desliza até à secção (sem mudar o endereço, que guarda a vista); os cartões abrem a vista
+    $$(".helptoc a").forEach((a) => a.addEventListener("click", (e) => {
+      e.preventDefault();
+      $(a.getAttribute("href"))?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }));
+    $$("[data-goto]").forEach((b) => b.addEventListener("click", () => showView(b.dataset.goto)));
     $$("#currency button").forEach((b) => b.addEventListener("click", () => setCurrency(b.dataset.cur)));
     $("#theme").addEventListener("click", () => setTheme(isDark() ? "light" : "dark"));
+    // cor de destaque: cada clique passa à cor seguinte
+    $("#palbtn").addEventListener("click", () => {
+      const keys = Object.keys(PALETTES);
+      setPalette(keys[(keys.indexOf(palette()) + 1) % keys.length]);
+    });
+    syncPalette();
 
     $("#geo").addEventListener("click", useGeolocation);
     $("#sgeo").addEventListener("click", useGeolocation);
@@ -490,20 +523,19 @@
   // ------------------------------------------------------------ vistas, moeda, tema
   let mapShown = false;
   function showView(view) {
-    state.view = view === "estatisticas" ? "estatisticas" : "mapa";
+    state.view = VIEWS[view] ? view : "estatisticas";
     if (state.view !== "mapa") closeStationCard(false);
-    $("#view-mapa").hidden = state.view !== "mapa";
-    $("#view-estatisticas").hidden = state.view !== "estatisticas";
+    for (const v of Object.keys(VIEWS)) $(`#view-${v}`).hidden = state.view !== v;
     $$(".mainnav button, .bottomnav button").forEach((b) => b.classList.toggle("active", b.dataset.view === state.view));
-    // Estatísticas é a página inicial (endereço limpo); o Mapa fica em #mapa
-    history.replaceState(null, "", state.view === "mapa" ? "#mapa" : location.pathname);
-    document.title = (state.view === "estatisticas" ? "Estatísticas" : "Mapa") + " — PumpYourTank";
+    // Estatísticas é a página inicial (endereço limpo); o Mapa fica em #mapa e a Ajuda em #ajuda
+    history.replaceState(null, "", state.view === "estatisticas" ? location.pathname : `#${state.view}`);
+    document.title = `${VIEWS[state.view]} — PumpYourTank`;
     if (state.view === "mapa") {
       // o mapa foi criado escondido (sem tamanho): na 1.ª vez, primeiro o tamanho real e depois Portugal
       map.invalidateSize({ pan: false });
       if (!mapShown) { mapShown = true; map.fitBounds(PT_BOUNDS, { animate: false }); }
       recolor();
-    } else loadStats();
+    } else if (state.view === "estatisticas") loadStats();
   }
 
   function setFuel(id) {
@@ -543,6 +575,24 @@
     store.set("theme", t);
     const base = store.get("basemap", null);
     if (!base || base === "Cinzento claro" || base === "Cinzento escuro") setBase(t === "dark" ? "Cinzento escuro" : "Cinzento claro");
+    restyle();
+  }
+
+  function setPalette(c) {
+    document.documentElement.dataset.palette = PALETTES[c] ? c : "verde";
+    store.set("palette", palette());
+    syncPalette();
+    restyle();
+  }
+  function syncPalette() {
+    const keys = Object.keys(PALETTES), next = keys[(keys.indexOf(palette()) + 1) % keys.length];
+    $("#palbtn").title = `Cor: ${PALETTE_NAMES[palette()]} — clique para ${PALETTE_NAMES[next]}`;
+    $("#palbtn").setAttribute("aria-label", `Cor do tema: ${PALETTE_NAMES[palette()]}. Mudar para ${PALETTE_NAMES[next]}`);
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", PALETTES[palette()]);
+  }
+
+  // volta a pintar o que usa cores do tema fora do CSS (mapa, gráficos)
+  function restyle() {
     styleShapes();
     const stroke = cssVar("--card");
     state.mapRows.forEach((s) => s.m.setStyle({ color: stroke }));
@@ -833,7 +883,7 @@
         <span class="wkname">${esc(cap(d.name))}${d.dow === w.cheapest.dow ? " 💚" : d.dow === w.dearest.dow ? " 🔺" : ""}</span>
         <span class="wktrack"><span class="wkbar" data-v="${d.dev_cents}"></span></span>
         <span class="wkval">${fmtCents(d.dev_cents / 100, true, 2)}</span></div>`).join("")
-      + `<p class="wknote"><b>${esc(cap(w.cheapest.name))}</b> tem sido o dia mais barato para abastecer ${esc(state.fuelNames[state.fuel]?.toLowerCase() || "")} ${w.source === "area" ? esc(where) : "em Portugal"};${esc(w.dearest.name)} o mais caro. Em Portugal os preços costumam mudar à segunda-feira.</p>`;
+      + `<p class="wknote"><b>${esc(cap(w.cheapest.name))}</b> tem sido o dia mais barato para abastecer ${esc(state.fuelNames[state.fuel]?.toLowerCase() || "")} ${w.source === "area" ? esc(where) : "em Portugal"}; ${esc(w.dearest.name)} o mais caro. Em Portugal os preços costumam mudar à segunda-feira.</p>`;
     box.querySelectorAll(".wkbar").forEach((b) => {
       const v = +b.dataset.v, w2 = Math.abs(v) / maxAbs * 50;
       b.style.width = w2 + "%";
@@ -1129,7 +1179,7 @@
     $("#brenttitle").textContent = `Brent vs. ${fuelName}`;
     $("#brenthint").textContent = pct
       ? `Variação percentual desde ${new Date(dayTs(base?.day)).toLocaleDateString("pt-PT")}. Combustível: preço médio oficial DGEG; Brent: preço do barril.`
-      : `${fuelName}: preço médio oficial DGEG por litro (eixo da esquerda). Brent: preço do barril em ${usd() ? "dólares" : "euros"} (eixo da direita, área azul).`;
+      : `${fuelName}: preço médio oficial DGEG por litro (eixo da esquerda). Brent: preço do barril em ${usd() ? "dólares" : "euros"} (eixo da direita, área sombreada).`;
     // área do Brent: a mesma cor, transparente
     const rgba = (hex, a) => { const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim()); if (!m) return hex; const n = parseInt(m[1], 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; };
 
@@ -1481,7 +1531,10 @@
       row("i-cpu", "CPU", s.cpu_pct == null ? "—" : `${nf(s.cpu_pct, 0)}%`, lvl(s.cpu_pct))
       + row("i-ram", "RAM", `${nf(s.ram_pct, 0)}%`, lvl(s.ram_pct))
       + row("i-power", "Ligado há", fmtUptime(s.uptime_s))
-      + row("i-users", "Online", nf(s.online_5min, 0));   // visitantes distintos nos últimos 5 min
+      + row("i-users", "Online",   // equipamentos distintos nos últimos 2 min, por tipo
+        `<span class="devs" title="${nf(s.online_desktop, 0)} computador(es) · ${nf(s.online_mobile, 0)} telemóvel(eis)/tablet(s)">`
+        + `<svg class="i" aria-label="Computador"><use href="#i-desktop"/></svg>${nf(s.online_desktop, 0)}`
+        + `<svg class="i" aria-label="Telemóvel"><use href="#i-mobile"/></svg>${nf(s.online_mobile, 0)}</span>${nf(s.online, 0)}`, "online");
   }
   function setSrvOpen(open) {
     $("#srvcard").hidden = !open;
@@ -1744,7 +1797,7 @@
         if (choroLayer) choroMap.fitBounds(choroBounds(), { padding: [8, 8], animate: false });
       }).observe($("#choromap"));
     }
-    const ramp = isDark() ? CHORO.dark : CHORO.light;
+    const ramp = CHORO[palette()][isDark() ? "dark" : "light"];
     const byCode = Object.fromEntries(rows.map((r) => [r.code, r]));
     const vals = rows.map((r) => +r.avg_price);
     const lo = Math.min(...vals), hi = Math.max(...vals), step = (hi - lo) / ramp.length || 1;

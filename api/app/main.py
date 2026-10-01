@@ -7,6 +7,7 @@ e transações read-only com statement_timeout.
 import asyncio
 import logging
 import os
+import re
 import time
 import unicodedata
 from contextlib import asynccontextmanager
@@ -61,25 +62,37 @@ def client_ip(request: Request) -> str:
 
 
 # ------------------------------------------------------------ contagem de visitantes (só em memória)
-# Guarda apenas um hash do IP, por dia; o healthcheck do Docker (loopback) não conta.
+# Guarda apenas um hash do equipamento (id do browser ou IP), por dia; o healthcheck do Docker (loopback) não conta.
 _LOCAL_IPS = {"127.0.0.1", "::1", "?"}
 _visit_day = None
 _visit_ips: set[int] = set()
 _requests_today = 0
-# "Online" = IPs com algum pedido à API nos últimos ONLINE_WINDOW segundos
+# "Online" = equipamentos com algum pedido à API nos últimos ONLINE_WINDOW segundos
 # (calculado só quando alguém abre o painel de estado; nada corre em segundo plano).
+# Cada browser envia um id aleatório (X-Client-Id, guardado só no browser), para que vários
+# equipamentos atrás do mesmo IP público contem em separado; sem id conta o IP.
 ONLINE_WINDOW = 120
+_CLIENT_ID_RE = re.compile(r"^[A-Za-z0-9-]{8,40}$")
+_MOBILE_RE = re.compile(r"Mobi|Android|iPhone|iPad|iPod", re.I)
+_seen: dict[int, tuple[float, bool]] = {}   # hash(equipamento) -> (último pedido, é móvel)
 
 
-def _count_visit(ip: str) -> None:
+def _device_key(request: Request, ip: str) -> int:
+    cid = request.headers.get("x-client-id", "")
+    return hash(("c", cid)) if _CLIENT_ID_RE.match(cid) else hash(("ip", ip))
+
+
+def _count_visit(request: Request, ip: str, now: float) -> None:
     global _visit_day, _visit_ips, _requests_today
     if ip in _LOCAL_IPS:
         return
     today = datetime.now().date()
     if today != _visit_day:
         _visit_day, _visit_ips, _requests_today = today, set(), 0
-    _visit_ips.add(hash(ip))
+    key = _device_key(request, ip)
+    _visit_ips.add(key)
     _requests_today += 1
+    _seen[key] = (now, bool(_MOBILE_RE.search(request.headers.get("user-agent", ""))))
 
 
 @app.middleware("http")
@@ -94,11 +107,13 @@ async def rate_limit_and_headers(request: Request, call_next):
         return JSONResponse({"detail": "Demasiados pedidos. Tente novamente dentro de instantes."},
                             status_code=429, headers={"Retry-After": "10"})
     _buckets[ip] = (tokens - 1, now)
-    _count_visit(ip)
+    _count_visit(request, ip, now)
     if now - _last_sweep > 300:  # limpa IPs inativos
         _last_sweep = now
         for k in [k for k, (_, t) in _buckets.items() if now - t > 600]:
             _buckets.pop(k, None)
+        for k in [k for k, (t, _) in _seen.items() if now - t > ONLINE_WINDOW]:
+            _seen.pop(k, None)
 
     response = await call_next(request)
     response.headers.setdefault("Cache-Control", "no-store")
@@ -179,13 +194,16 @@ async def server_status():
             mem[k] = int(v.split()[0])
     with open("/proc/uptime") as f:
         uptime = float(f.read().split()[0])
-    online = sum(1 for ip, (_, t) in _buckets.items() if ip not in _LOCAL_IPS and now - t < ONLINE_WINDOW)
+    active = [mobile for t, mobile in _seen.values() if now - t < ONLINE_WINDOW]
+    mobile = sum(active)
     return {
         "cpu_pct": cpu,
         "ram_pct": round(100 * (1 - mem["MemAvailable"] / mem["MemTotal"]), 1),
         "ram_total_mb": mem["MemTotal"] // 1024,
         "uptime_s": int(uptime),
-        "online": online,
+        "online": len(active),
+        "online_desktop": len(active) - mobile,
+        "online_mobile": mobile,
         "visitors_today": len(_visit_ips),
         "requests_today": _requests_today,
     }
