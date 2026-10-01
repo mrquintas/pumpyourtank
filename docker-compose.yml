@@ -1,0 +1,124 @@
+name: pumpmytank
+
+x-hardening: &hardening
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "5" }
+
+networks:
+  db_net:     # só BD, API e coletor — sem acesso à internet
+    internal: true
+  web_net:    # só Caddy <-> API — sem acesso à internet
+    internal: true
+  egress:     # saída para a internet (coletor -> DGEG, Caddy -> Let's Encrypt)
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:
+
+services:
+  db:
+    <<: *hardening
+    image: postgis/postgis:16-3.5
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256 --locale=C.UTF-8"
+      PMT_WRITER_PASSWORD: ${PMT_WRITER_PASSWORD}
+      PMT_READER_PASSWORD: ${PMT_READER_PASSWORD}
+      TZ: Europe/Lisbon
+    command: >
+      postgres
+        -c shared_buffers=512MB -c effective_cache_size=2GB -c work_mem=16MB
+        -c maintenance_work_mem=256MB -c max_connections=60
+        -c password_encryption=scram-sha-256 -c log_min_duration_statement=2000
+        -c timezone=Europe/Lisbon
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    networks: [db_net]
+    shm_size: 256mb
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    read_only: true
+    tmpfs: [/tmp, /var/run/postgresql]
+    mem_limit: 2g
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  collector:
+    <<: *hardening
+    build: ./collector
+    environment:
+      DB_NAME: ${POSTGRES_DB}
+      DB_USER: pmt_writer
+      DB_PASSWORD: ${PMT_WRITER_PASSWORD}
+      COLLECT_INTERVAL_MIN: ${COLLECT_INTERVAL_MIN:-60}
+      TZ: Europe/Lisbon
+    depends_on:
+      db: { condition: service_healthy }
+    networks: [db_net, egress]
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs: [/tmp]
+    mem_limit: 512m
+
+  api:
+    <<: *hardening
+    build: ./api
+    environment:
+      DB_NAME: ${POSTGRES_DB}
+      DB_USER: pmt_reader
+      DB_PASSWORD: ${PMT_READER_PASSWORD}
+      TZ: Europe/Lisbon
+    depends_on:
+      db: { condition: service_healthy }
+    networks: [db_net, web_net]
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs: [/tmp]
+    mem_limit: 512m
+
+  caddy:
+    <<: *hardening
+    image: caddy:2-alpine
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-:80}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./web:/srv/www:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      api: { condition: service_healthy }
+    networks: [web_net, egress]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    read_only: true
+    tmpfs: [/tmp]
+    mem_limit: 256m
+
+  # Ferramenta pontual: importa os limites administrativos (CAOP) — ver scripts/load_caop.sh
+  caop-loader:
+    image: ghcr.io/osgeo/gdal:alpine-small-latest
+    profiles: [tools]
+    environment:
+      PGHOST: db
+      PGDATABASE: ${POSTGRES_DB}
+      PGUSER: ${POSTGRES_USER}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - ./data/caop:/data:ro
+    networks: [db_net]
