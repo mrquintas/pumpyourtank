@@ -34,22 +34,22 @@ services:
       TZ: Europe/Lisbon
     command: >
       postgres
-        -c shared_buffers=128MB -c effective_cache_size=384MB -c work_mem=4MB
-        -c maintenance_work_mem=64MB -c max_connections=30
-        -c max_worker_processes=4 -c max_parallel_workers=2 -c max_parallel_workers_per_gather=1
-        -c autovacuum_max_workers=2 -c wal_buffers=4MB
+        -c shared_buffers=64MB -c effective_cache_size=256MB -c work_mem=4MB
+        -c maintenance_work_mem=32MB -c max_connections=20
+        -c max_worker_processes=2 -c max_parallel_workers=0 -c max_parallel_workers_per_gather=0
+        -c autovacuum_max_workers=1 -c wal_buffers=2MB -c jit=off
         -c password_encryption=scram-sha-256 -c log_min_duration_statement=2000
         -c timezone=Europe/Lisbon
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./db/init:/docker-entrypoint-initdb.d:ro
     networks: [db_net]
-    shm_size: 128mb
+    shm_size: 64mb
     cap_drop: [ALL]
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
     read_only: true
     tmpfs: [/tmp, /var/run/postgresql]
-    mem_limit: 384m
+    mem_limit: 256m
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
       interval: 10s
