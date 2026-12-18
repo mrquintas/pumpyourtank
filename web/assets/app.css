@@ -695,3 +695,47 @@ select:focus-visible, input:focus-visible, button:focus-visible { outline: 2px s
 .helpsec summary { cursor: pointer; font-weight: 600; }
 .helpsec summary::marker { color: var(--accent); }
 .helpsec details p { margin: 8px 0 0; color: var(--muted); }
+
+/* ---------------- ⟳ atualizar agora (ao lado de "Atualizado há …") */
+.refreshbtn { width: 32px; height: 32px; }
+.refreshbtn svg.i { width: 17px; height: 17px; }
+.refreshbtn:disabled { cursor: progress; }
+.refreshbtn.spin svg.i { animation: pmtspin 1s linear infinite; color: var(--accent); }
+@keyframes pmtspin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .refreshbtn.spin svg.i { animation-duration: 3s; } }
+
+/* ---------------- favoritos */
+.favbtn {
+  display: inline-flex; align-items: center; gap: 6px; margin: 2px 0 6px; padding: 5px 12px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--card); color: var(--muted); font-size: .82rem; font-weight: 600; cursor: pointer;
+}
+.favbtn svg.i { width: 16px; height: 16px; }
+.favbtn:hover { border-color: #e0a100; color: #b77f00; }
+.favbtn.on { border-color: #e0a100; color: #b77f00; background: rgba(240, 180, 0, .1); }
+:root[data-theme="dark"] .favbtn { background: rgba(255, 255, 255, .04); }
+:root[data-theme="dark"] .favbtn.on, :root[data-theme="dark"] .favbtn:hover { color: #f2c14e; border-color: #c99a1a; }
+.favbar { position: relative; z-index: 1100; display: flex; align-items: center; gap: 12px 16px; flex-wrap: wrap; }
+.favamount { display: inline-flex; align-items: center; gap: 10px; font-size: .9rem; color: var(--muted); font-weight: 600; }
+.amtbox {
+  display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--card); padding: 0 12px 0 6px; transition: border-color .15s, box-shadow .15s;
+}
+.amtbox:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.amtbox input { width: 4.5em; border: 0; background: none; padding: 8px 2px; font-size: 1.05rem; font-weight: 700; text-align: right; color: var(--text); }
+.amtbox input:focus-visible { outline: none; }
+.amtbox b { color: var(--text); }
+:root[data-theme="dark"] .amtbox { background: rgba(255, 255, 255, .04); }
+.favtbl td { vertical-align: middle; padding-block: 9px; }
+.favtbl .tsub { font-size: .74rem; color: var(--muted); margin-top: 1px; }
+.favtbl .tsub.p-cheap { color: var(--cheap); } .favtbl .tsub.p-dear { color: var(--dear); }
+.favtbl tr.best td { background: var(--accent-soft); }
+.favtbl tr.nofuel td { opacity: .7; }
+.favrank { white-space: nowrap; font-weight: 700; color: var(--muted); width: 1%; }
+.favrank .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 7px; vertical-align: 1px; }
+.linkbtn { border: 0; background: none; padding: 0; font: inherit; font-weight: 700; color: var(--text); cursor: pointer; text-align: left; }
+.linkbtn:hover { color: var(--accent); text-decoration: underline; }
+.favdel.iconbtn { width: 28px; height: 28px; }
+.favdel svg.i { width: 15px; height: 15px; }
+.favempty { text-align: center; padding: 26px 12px 18px; }
+.favempty > svg.i { width: 34px; height: 34px; color: #e0a100; }
+.favempty p { margin: 6px auto; max-width: 520px; }

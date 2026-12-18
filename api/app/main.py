@@ -393,6 +393,80 @@ async def search(
     return cached(rows, 300)
 
 
+# ------------------------------------------------------------ favoritos (comparar postos)
+# Os favoritos vivem só no browser; aqui só se pede a lista de ids (até 30).
+IdList = Annotated[str, Query(pattern=r"^\d{1,9}(,\d{1,9}){0,29}$")]
+
+
+def parse_ids(ids: str) -> list[int]:
+    return list(dict.fromkeys(int(i) for i in ids.split(",")))
+
+
+@app.get("/api/stations/compare")
+async def compare(ids: IdList, fuel: FuelId):
+    id_list = parse_ids(ids)
+    rows = await fetch(
+        f"""SELECT {STATION_COLS}, cp.price, cp.price_date
+            FROM stations s
+            LEFT JOIN freguesias f ON f.dicofre = s.dicofre
+            LEFT JOIN current_prices cp ON cp.station_id = s.id AND cp.fuel_type_id = %(fuel)s
+            WHERE s.id = ANY(%(ids)s)""", {"ids": id_list, "fuel": fuel})
+    nat = await fetch_one(
+        "SELECT avg_price FROM daily_stats WHERE fuel_type_id = %s ORDER BY day DESC LIMIT 1", (fuel,))
+    return cached({"stations": rows, "national_avg": nat and nat["avg_price"]}, 60)
+
+
+@app.get("/api/stations/compare/history")
+async def compare_history(
+    ids: IdList, fuel: FuelId,
+    days: Annotated[int, Query(ge=1, le=3650)] = 30,
+):
+    params = {"ids": parse_ids(ids), "fuel": fuel, "since": datetime.now() - timedelta(days=days)}
+    # inclui o último preço antes do período, para cada linha começar no valor que estava em vigor
+    rows = await fetch(
+        """SELECT station_id, price_date, price FROM (
+               SELECT DISTINCT ON (station_id) station_id, %(since)s::timestamp AS price_date, price
+               FROM price_history
+               WHERE station_id = ANY(%(ids)s) AND fuel_type_id = %(fuel)s AND price_date < %(since)s
+               ORDER BY station_id, price_date DESC) antes
+           UNION ALL
+           SELECT station_id, price_date, price FROM price_history
+           WHERE station_id = ANY(%(ids)s) AND fuel_type_id = %(fuel)s AND price_date >= %(since)s
+           ORDER BY station_id, price_date""", params)
+    return cached(rows, 120)
+
+
+# ------------------------------------------------------------ pedir uma recolha agora (botão ⟳ do site)
+# A API não escreve na BD: deixa um ficheiro-sinal num volume tmpfs partilhado com o coletor,
+# que o vê em poucos segundos e corre uma recolha. Limitado a um pedido por minuto (no total).
+TRIGGER_FILE = os.path.join(os.environ.get("TRIGGER_DIR", "/run/pmt-trigger"), "refresh")
+_last_trigger = 0.0
+
+
+@app.post("/api/refresh")
+async def request_refresh():
+    global _last_trigger
+    last = await fetch_one(
+        """SELECT (finished_at IS NULL AND started_at > now() - interval '10 minutes') AS running,
+                  (ok AND finished_at > now() - interval '2 minutes') AS recent
+           FROM collector_runs ORDER BY id DESC LIMIT 1""")
+    if last and last["running"]:
+        return {"status": "running"}
+    if last and last["recent"]:
+        return {"status": "recent"}
+    now = time.monotonic()
+    if now - _last_trigger < 60 or os.path.exists(TRIGGER_FILE):
+        return {"status": "queued"}
+    try:
+        with open(TRIGGER_FILE, "w") as f:
+            f.write(str(int(time.time())))
+    except OSError as e:
+        log.warning("não foi possível pedir a recolha: %s", e)
+        raise HTTPException(503, "Atualização indisponível de momento")
+    _last_trigger = now
+    return {"status": "queued"}
+
+
 @app.get("/api/stations/{station_id}")
 async def station(station_id: Annotated[int, Path(ge=1, le=10**9)]):
     s = await fetch_one(

@@ -19,6 +19,8 @@ volumes:
   pgdata:
   caddy_data:
   caddy_config:
+  trigger:    # ficheiro-sinal API -> coletor (botão ⟳ do site); em memória, só o utilizador 10001
+    driver_opts: { type: tmpfs, device: tmpfs, o: "size=64k,uid=10001,gid=10001,mode=0700" }
 
 services:
   db:
@@ -68,6 +70,8 @@ services:
     depends_on:
       db: { condition: service_healthy }
     networks: [db_net, egress]
+    volumes:
+      - trigger:/run/pmt-trigger
     cap_drop: [ALL]
     read_only: true
     tmpfs: [/tmp]
@@ -84,6 +88,8 @@ services:
     depends_on:
       db: { condition: service_healthy }
     networks: [db_net, web_net]
+    volumes:
+      - trigger:/run/pmt-trigger
     cap_drop: [ALL]
     read_only: true
     tmpfs: [/tmp]

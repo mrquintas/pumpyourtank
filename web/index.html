@@ -9,7 +9,7 @@
   <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
   <script src="/assets/theme.js?v=20261001163000"></script>
   <link rel="stylesheet" href="/vendor/leaflet.css">
-  <link rel="stylesheet" href="/assets/app.css?v=20261001183000">
+  <link rel="stylesheet" href="/assets/app.css?v=20261218023000">
 </head>
 <body>
   <svg class="sprite" aria-hidden="true">
@@ -38,6 +38,9 @@
     <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v14m-6-6 6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5m-6 6 6-6 6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-minus" viewBox="0 0 24 24"><path d="M6 12h12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.6-4.5M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.6 4.5M20 20v-4h-4"/></g></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9L12 3Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
+    <symbol id="i-star-fill" viewBox="0 0 24 24"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9L12 3Z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
     <symbol id="i-scale" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="5" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 6v5m6-5v5M4 17h16M4 17v2m16-2v2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
   </svg>
 
@@ -49,10 +52,14 @@
     <nav class="mainnav" aria-label="Secções">
       <button type="button" data-view="estatisticas" class="active"><svg class="i"><use href="#i-chart"/></svg>Estatísticas</button>
       <button type="button" data-view="mapa"><svg class="i"><use href="#i-map"/></svg>Mapa</button>
+      <button type="button" data-view="favoritos"><svg class="i"><use href="#i-star"/></svg>Favoritos</button>
       <button type="button" data-view="ajuda"><svg class="i"><use href="#i-help"/></svg>Ajuda</button>
     </nav>
     <div class="topctl">
       <span class="updated" id="updated"></span>
+      <button type="button" id="refreshbtn" class="iconbtn refreshbtn" aria-label="Atualizar preços agora" title="Atualizar preços agora (recolha nova da DGEG)">
+        <svg class="i"><use href="#i-refresh"/></svg>
+      </button>
       <div class="seg" id="currency" role="group" aria-label="Moeda">
         <button type="button" data-cur="EUR" class="active" aria-pressed="true" title="Preços em euros">€</button>
         <button type="button" data-cur="USD" aria-pressed="false" title="Preços em dólares (câmbio do BCE)">$</button>
@@ -221,6 +228,20 @@
         <div class="chartbox tall"><canvas id="offchart" aria-label="Gráfico do preço médio oficial por combustível"></canvas></div>
       </section>
 
+      <div class="locbar">
+        <button id="sgeo" class="btn primary" type="button"><svg class="i"><use href="#i-locate"/></svg>Usar a minha localização</button>
+        <!-- pesquisa com autocomplete (dados da BD); por defeito mostra a localidade onde está -->
+        <div class="xsearch" role="combobox" aria-expanded="false" aria-owns="xsres" aria-haspopup="listbox">
+          <svg class="i sicon"><use href="#i-search"/></svg>
+          <input id="xsq" type="search" placeholder="Procurar distrito, concelho, freguesia ou posto…" maxlength="80" autocomplete="off" aria-label="Procurar distrito, concelho, freguesia ou posto" aria-controls="xsres">
+          <ul id="xsres" class="placeres xsres" role="listbox" hidden></ul>
+        </div>
+        <span id="slocinfo" class="muted" hidden></span>
+        <label class="range">Raio: <b id="sradiusval">10</b> km
+          <input id="sradius" type="range" min="1" max="50" step="1" value="10">
+        </label>
+      </div>
+
       <section class="sbox">
         <div class="boxhead">
           <div>
@@ -237,20 +258,6 @@
         </div>
         <div id="weekday" class="weekday"></div>
       </section>
-
-      <div class="locbar">
-        <button id="sgeo" class="btn primary" type="button"><svg class="i"><use href="#i-locate"/></svg>Usar a minha localização</button>
-        <!-- pesquisa com autocomplete (dados da BD); por defeito mostra a localidade onde está -->
-        <div class="xsearch" role="combobox" aria-expanded="false" aria-owns="xsres" aria-haspopup="listbox">
-          <svg class="i sicon"><use href="#i-search"/></svg>
-          <input id="xsq" type="search" placeholder="Procurar distrito, concelho, freguesia ou posto…" maxlength="80" autocomplete="off" aria-label="Procurar distrito, concelho, freguesia ou posto" aria-controls="xsres">
-          <ul id="xsres" class="placeres xsres" role="listbox" hidden></ul>
-        </div>
-        <span id="slocinfo" class="muted" hidden></span>
-        <label class="range">Raio: <b id="sradiusval">10</b> km
-          <input id="sradius" type="range" min="1" max="50" step="1" value="10">
-        </label>
-      </div>
 
       <h2 class="sech">Explorar por distrito</h2>
       <div class="sgrid exgrid" id="exgrid">
@@ -326,6 +333,63 @@
         <dl class="srvrows" id="srvrows"></dl>
       </section>
       <button type="button" class="acicon srvicon" id="srvicon" aria-label="Mostrar estado do servidor" title="Estado do servidor"><svg class="i"><use href="#i-pulse"/></svg></button>
+    </div>
+  </main>
+
+  <!-- ============================== FAVORITOS ============================== -->
+  <main id="view-favoritos" class="statspage" hidden>
+    <div class="statsinner">
+      <div class="statshead">
+        <div>
+          <h1>Favoritos</h1>
+          <p class="muted">Os postos onde costuma abastecer, comparados lado a lado no combustível escolhido.</p>
+        </div>
+        <div class="pills" id="ffuelpills" role="group" aria-label="Combustível"></div>
+      </div>
+
+      <div class="favbar">
+        <div class="xsearch favsearch" role="combobox" aria-expanded="false" aria-owns="favres" aria-haspopup="listbox">
+          <svg class="i sicon"><use href="#i-search"/></svg>
+          <input id="favq" type="search" placeholder="Adicionar posto: nome, marca ou localidade…" maxlength="80" autocomplete="off" aria-label="Procurar posto para adicionar aos favoritos" aria-controls="favres">
+          <ul id="favres" class="placeres xsres" role="listbox" hidden></ul>
+        </div>
+        <div class="favamount">
+          <label for="favamt">Costumo meter</label>
+          <span class="amtbox"><input id="favamt" type="number" min="1" max="1000" step="1" inputmode="decimal"><b id="favamtsym">€</b></span>
+          <div class="seg small" id="favmode" role="group" aria-label="Indicar em valor ou em litros">
+            <button type="button" data-mode="eur" class="active" aria-pressed="true">Valor</button>
+            <button type="button" data-mode="L" aria-pressed="false">Litros</button>
+          </div>
+        </div>
+      </div>
+
+      <section class="sbox">
+        <div class="boxhead">
+          <div>
+            <h3 id="favtitle">Comparação</h3>
+            <p class="hint" id="favhint"></p>
+          </div>
+        </div>
+        <div id="favtable"></div>
+      </section>
+
+      <section class="sbox" id="favchartbox" hidden>
+        <div class="boxhead">
+          <div>
+            <h3>Evolução do preço</h3>
+            <p class="hint">Preço de cada posto favorito ao longo do tempo.</p>
+          </div>
+          <div class="boxctl">
+            <div class="seg small" id="favrange" role="group" aria-label="Período">
+              <button type="button" data-days="7">7D</button>
+              <button type="button" data-days="30" class="active">1M</button>
+              <button type="button" data-days="90">3M</button>
+              <button type="button" data-days="365">1A</button>
+            </div>
+          </div>
+        </div>
+        <div class="chartbox tall"><canvas id="favchart"></canvas></div>
+      </section>
     </div>
   </main>
 
@@ -442,7 +506,9 @@
         <details><summary>Porque é que um posto mostra um preço com data antiga?</summary>
           <p>A data ao lado de cada preço é a da última vez que o posto o comunicou. Se o posto não atualizou, o preço mantém-se.</p></details>
         <details><summary>Quando foram atualizados os dados?</summary>
-          <p>Em ecrãs largos, o canto superior direito mostra "Atualizado há …". A recolha corre de hora a hora.</p></details>
+          <p>Em ecrãs largos, o canto superior direito mostra "Atualizado há …". A recolha corre de hora a hora; o botão <b>⟳</b> ao lado pede uma recolha nova à DGEG e recarrega a página quando termina.</p></details>
+        <details><summary>Como funcionam os favoritos?</summary>
+          <p>Na ficha de um posto, toque em <b>☆ Adicionar aos favoritos</b> (ou procure-o no separador <b>Favoritos</b>). Lá, os postos aparecem do mais barato para o mais caro no combustível escolhido. Indique quanto costuma meter e vê quantos litros recebe em cada posto e quanto poupa face ao mais caro. Os favoritos ficam guardados só neste browser.</p></details>
         <details><summary>A minha localização é guardada?</summary>
           <p>Fica guardada só no seu browser, para a próxima visita. É enviada ao servidor apenas para calcular distâncias e escolher a zona, e não é guardada na base de dados.</p></details>
         <details><summary>E os Açores e a Madeira?</summary>
@@ -456,6 +522,7 @@
   <nav class="bottomnav" aria-label="Secções">
     <button type="button" data-view="estatisticas" class="active"><svg class="i"><use href="#i-chart"/></svg>Estatísticas</button>
     <button type="button" data-view="mapa"><svg class="i"><use href="#i-map"/></svg>Mapa</button>
+    <button type="button" data-view="favoritos"><svg class="i"><use href="#i-star"/></svg>Favoritos</button>
     <button type="button" data-view="ajuda"><svg class="i"><use href="#i-help"/></svg>Ajuda</button>
   </nav>
 
@@ -466,6 +533,6 @@
 
   <script src="/vendor/leaflet.js"></script>
   <script src="/vendor/chart.umd.min.js"></script>
-  <script src="/assets/app.js?v=20261001180000"></script>
+  <script src="/assets/app.js?v=20261218023000"></script>
 </body>
 </html>

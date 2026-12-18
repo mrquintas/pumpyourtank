@@ -24,7 +24,7 @@
   };
   // ordem do botão de cor; valor = cor da barra do browser (meta theme-color)
   const PALETTES = { verde: "#0f766e", azul: "#1d4ed8", violeta: "#6d28d9", dourado: "#a16207" };
-  const VIEWS = { estatisticas: "Estatísticas", mapa: "Mapa", ajuda: "Ajuda" };   // vistas e títulos da página
+  const VIEWS = { estatisticas: "Estatísticas", mapa: "Mapa", favoritos: "Favoritos", ajuda: "Ajuda" };   // vistas e títulos da página
   const PALETTE_NAMES = { verde: "Verde", azul: "Azul", violeta: "Violeta", dourado: "Dourado" };
   const BARREL_L = 158.987;
   const TANK_L = 50;
@@ -99,10 +99,14 @@
   const daysOld = (s) => { const d = parseDate(s); return d ? (Date.now() - d) / 864e5 : 0; };
   const dayTs = (d) => new Date(d + "T12:00:00").getTime();
 
-  async function api(path, params = {}) {
+  // fresh: ignora a cache do browser. Os restantes pedidos levam a versão dos dados (_v = hora da última
+  // recolha), para que uma recolha nova nunca mostre respostas antigas guardadas na cache.
+  async function api(path, params = {}, { fresh = false } = {}) {
     const qs = new URLSearchParams();
     for (const [k, v] of Object.entries(params)) if (v !== null && v !== undefined && v !== "") qs.set(k, v);
-    const res = await fetch(`/api/${path}${qs.toString() ? "?" + qs : ""}`, { headers: { Accept: "application/json", "X-Client-Id": clientId } });
+    if (state.dataVer && !fresh) qs.set("_v", state.dataVer);
+    const res = await fetch(`/api/${path}${qs.toString() ? "?" + qs : ""}`,
+      { headers: { Accept: "application/json", "X-Client-Id": clientId }, cache: fresh ? "no-store" : "default" });
     let body = null;
     try { body = await res.json(); } catch { /* ignore */ }
     if (!res.ok) throw new Error((body && body.detail) || `Erro ${res.status}`);
@@ -320,7 +324,9 @@
 
   // ------------------------------------------------------------ inicialização
   async function init() {
-    const [meta, distritos] = await Promise.all([api("meta"), api("geo/distritos")]);
+    const meta = await api("meta", {}, { fresh: true });
+    state.dataVer = meta.last_update ? Date.parse(meta.last_update).toString(36) : null;
+    const distritos = await api("geo/distritos");
     state.fuels = meta.fuels;
     state.fuelUnits = Object.fromEntries(meta.fuels.map((f) => [f.id, f.unit]));
     state.fuelNames = Object.fromEntries(meta.fuels.map((f) => [f.id, f.name]));
@@ -371,6 +377,8 @@
       + `<span class="chip chip-more">${otherSel("chips")}</span>`;
     $("#sfuelpills").innerHTML = main.map(([id, label]) => `<button type="button" data-fuel="${id}">${esc(label)}</button>`).join("")
       + `<span class="pill-more">${otherSel("pills")}</span>`;
+    $("#ffuelpills").innerHTML = main.map(([id, label]) => `<button type="button" data-fuel="${id}">${esc(label)}</button>`).join("")
+      + `<span class="pill-more">${otherSel("favpills")}</span>`;
     $$("[data-fuel]").forEach((b) => b.addEventListener("click", () => setFuel(+b.dataset.fuel)));
     $$("select[data-other]").forEach((s) => s.addEventListener("change", () => { if (s.value) setFuel(+s.value); }));
     markFuel();
@@ -395,6 +403,8 @@
     $$("[data-goto]").forEach((b) => b.addEventListener("click", () => showView(b.dataset.goto)));
     $$("#currency button").forEach((b) => b.addEventListener("click", () => setCurrency(b.dataset.cur)));
     $("#theme").addEventListener("click", () => setTheme(isDark() ? "light" : "dark"));
+    $("#refreshbtn").addEventListener("click", requestRefresh);
+    bindFavs();
     // cor de destaque: cada clique passa à cor seguinte
     $("#palbtn").addEventListener("click", () => {
       const keys = Object.keys(PALETTES);
@@ -536,6 +546,7 @@
       if (!mapShown) { mapShown = true; map.fitBounds(PT_BOUNDS, { animate: false }); }
       recolor();
     } else if (state.view === "estatisticas") loadStats();
+    else if (state.view === "favoritos") loadFavs();
   }
 
   function setFuel(id) {
@@ -546,6 +557,7 @@
     loadMapData().catch((e) => console.error(e));
     if (!$("#panel").hidden) refreshPanel();
     if (state.view === "estatisticas") loadStats();
+    if (state.view === "favoritos") loadFavs();
   }
 
   function setCurrency(c, rerender = true) {
@@ -561,6 +573,7 @@
     recolor();
     if (state.lastPanel) renderPanel(state.lastPanel);
     if (state.view === "estatisticas" && state.stats) renderStats();
+    if (state.view === "favoritos") renderFavs();
     refreshOpenStation();
   }
 
@@ -598,6 +611,7 @@
     state.mapRows.forEach((s) => s.m.setStyle({ color: stroke }));
     drawMe();
     if (state.view === "estatisticas" && state.stats) renderStats();
+    if (state.view === "favoritos") renderFavs();
     if (focusMarker) focusMarker.setStyle({ color: cssVar("--accent") });
     refreshOpenStation();
   }
@@ -1947,6 +1961,7 @@
     return `
       <h2><a class="gmlink" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${+s.lat},${+s.lon}"
         title="Como chegar (Google Maps)"><svg class="gmico" aria-hidden="true"><use href="#i-gmaps"/></svg><span>${esc(s.name)}</span></a></h2>
+      ${favBtnHTML(+s.id)}
       <div class="sub">${esc(s.brand || "")}${s.station_type ? " · " + esc(s.station_type) : ""}</div>
       <div class="sub">${esc(addr)}</div>
       <div class="sub">${esc(area)}${d.sentido ? " · Sentido: " + esc(d.sentido) : ""}</div>
@@ -2025,6 +2040,309 @@
         },
       },
     }));
+  }
+
+  // ------------------------------------------------------------ ⟳ pedir uma recolha nova
+  // O servidor deixa um sinal ao coletor; aqui espera-se que a hora da última recolha mude e recarrega-se a página
+  // (a vista fica no endereço e as escolhas no browser, por isso volta tudo como estava, com os preços novos).
+  async function requestRefresh() {
+    const btn = $("#refreshbtn");
+    if (btn.classList.contains("spin")) return;
+    const stop = (msg) => {
+      btn.classList.remove("spin"); btn.disabled = false;
+      btn.title = msg || "Atualizar preços agora (recolha nova da DGEG)";
+      updateStamp();
+      if (msg) { $("#updated").textContent = msg; setTimeout(updateStamp, 6000); }
+    };
+    btn.classList.add("spin"); btn.disabled = true; btn.title = "A atualizar…";
+    $("#updated").textContent = "A atualizar…";
+    const before = state.lastUpdate;
+    let status;
+    try {
+      const res = await fetch("/api/refresh", { method: "POST", headers: { Accept: "application/json", "X-Client-Id": clientId } });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.detail || `Erro ${res.status}`);
+      status = body.status;
+    } catch (e) {
+      stop(`Não foi possível atualizar: ${e.message}`);
+      return;
+    }
+    // espera até 3 min pela recolha (os preços ficam gravados ~10 s depois de começar)
+    const until = Date.now() + 180000;
+    while (Date.now() < until) {
+      try {
+        const m = await api("meta", {}, { fresh: true });
+        if (m.last_update && m.last_update !== before) { location.reload(); return; }
+        if (status === "recent") { stop("Os preços já estão atualizados"); return; }
+      } catch { /* tenta outra vez */ }
+      await new Promise((r) => setTimeout(r, 4000));
+    }
+    stop("A recolha está a demorar — tente daqui a pouco");
+  }
+
+  // ------------------------------------------------------------ favoritos
+  // Guardados só neste browser (localStorage), até 30 postos.
+  const FAV_MAX = 30;
+  const favIds = () => {
+    const v = store.get("favs", []);
+    return Array.isArray(v) ? v.filter((x) => Number.isInteger(x) && x > 0).slice(0, FAV_MAX) : [];
+  };
+  const isFav = (id) => favIds().includes(id);
+  state.favDays = 30;
+  // "Costumo meter": em valor (€/$) ou em litros; cada modo guarda o seu número
+  const okAmt = (v, d) => (+v > 0 && +v <= 1000 ? +v : d);
+  state.favMode = store.get("favMode", "eur") === "L" ? "L" : "eur";
+  state.favAmt = okAmt(store.get("favAmt", 50), 50);
+  state.favL = okAmt(store.get("favL", 40), 40);
+  const favQty = () => (state.favMode === "L" ? state.favL : state.favAmt);
+  let favSeq = 0, favSearchSeq = 0;
+
+  function favBtnHTML(id) {
+    const on = isFav(id);
+    return `<button type="button" class="favbtn${on ? " on" : ""}" data-fav="${id}" aria-pressed="${on}"
+      title="${on ? "Remover dos favoritos" : "Adicionar aos favoritos"}"><svg class="i"><use href="#i-star${on ? "-fill" : ""}"/></svg>
+      <span>${on ? "Nos favoritos" : "Adicionar aos favoritos"}</span></button>`;
+  }
+
+  function toggleFav(id) {
+    const f = favIds();
+    if (!f.includes(id) && f.length >= FAV_MAX) { alert(`Pode ter até ${FAV_MAX} postos favoritos.`); return; }
+    store.set("favs", f.includes(id) ? f.filter((x) => x !== id) : [...f, id]);
+    $$(".favbtn[data-fav]").forEach((b) => { b.outerHTML = favBtnHTML(+b.dataset.fav); });
+    if (state.view === "favoritos") loadFavs();
+  }
+
+  function bindFavs() {
+    // ☆ nas fichas e ✕ na tabela (o HTML é refeito, por isso a escuta é no documento)
+    document.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-fav]");
+      if (!b) return;
+      e.preventDefault();
+      toggleFav(+b.dataset.fav);
+    });
+    $("#favtable").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-open]");
+      if (b) openStation(+b.dataset.open);
+    });
+    const amt = $("#favamt");
+    const syncMode = () => {
+      amt.value = favQty();
+      amt.setAttribute("aria-label", state.favMode === "L" ? "Litros que costuma meter" : "Valor que costuma meter");
+      $$("#favmode button").forEach((b) => {
+        const on = b.dataset.mode === state.favMode;
+        b.classList.toggle("active", on); b.setAttribute("aria-pressed", String(on));
+      });
+    };
+    syncMode();
+    amt.addEventListener("input", () => {
+      const v = parseFloat(String(amt.value).replace(",", "."));
+      if (!(v > 0 && v <= 1000)) return;
+      if (state.favMode === "L") { state.favL = v; store.set("favL", v); } else { state.favAmt = v; store.set("favAmt", v); }
+      renderFavs();
+    });
+    $$("#favmode button").forEach((b) => b.addEventListener("click", () => {
+      state.favMode = b.dataset.mode === "L" ? "L" : "eur";
+      store.set("favMode", state.favMode);
+      syncMode(); renderFavs();
+    }));
+    $$("#favrange button").forEach((b) => b.addEventListener("click", () => {
+      state.favDays = +b.dataset.days; segActive("#favrange", b); loadFavs();
+    }));
+    // pesquisa para adicionar postos
+    const q = $("#favq"), res = $("#favres");
+    const hide = () => { res.hidden = true; $(".favsearch").setAttribute("aria-expanded", "false"); };
+    q.addEventListener("input", debounce(() => favSearch(q.value.trim()), 200));
+    q.addEventListener("keydown", (e) => {
+      const items = [...res.querySelectorAll("li[data-id]")];
+      if (e.key === "Escape") { hide(); return; }
+      if (!items.length || res.hidden) return;
+      let i = items.findIndex((li) => li.classList.contains("sel"));
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        i = e.key === "ArrowDown" ? Math.min(items.length - 1, i + 1) : Math.max(0, i - 1);
+        items.forEach((li, k) => li.classList.toggle("sel", k === i));
+        items[i].scrollIntoView({ block: "nearest" });
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        (items[i] || items[0]).click();
+      }
+    });
+    q.addEventListener("blur", () => setTimeout(hide, 150));
+    res.addEventListener("click", (e) => {
+      const li = e.target.closest("li[data-id]");
+      if (!li) return;
+      const id = +li.dataset.id;
+      if (!isFav(id)) toggleFav(id);
+      q.value = ""; hide();
+    });
+  }
+
+  async function favSearch(text) {
+    const res = $("#favres"), seq = ++favSearchSeq;
+    if (text.length < 2) { res.hidden = true; return; }
+    let rows;
+    try { rows = await api("stations/search", { q: text, fuel: state.fuel, limit: 12 }); } catch { return; }
+    if (seq !== favSearchSeq) return;
+    const unit = state.fuelUnits[state.fuel];
+    res.innerHTML = rows.length ? rows.map((r) => {
+      const on = isFav(r.id);
+      return `<li role="option" data-id="${r.id}" tabindex="-1">
+        <span class="ptype">${on ? "★ favorito" : esc(r.brand || "posto")}</span>
+        <span><div class="pname">${esc(r.name)}</div><div class="pctx">${esc([r.locality, r.concelho].filter(Boolean).join(" · "))}${r.price != null ? " · " + fmtPrice(r.price, unit) : ""}</div></span></li>`;
+    }).join("") : `<li class="none">Nenhum posto encontrado.</li>`;
+    res.hidden = false;
+    $(".favsearch").setAttribute("aria-expanded", "true");
+  }
+
+  async function loadFavs() {
+    const ids = favIds(), seq = ++favSeq;
+    if (!ids.length) { state.fav = null; renderFavs(); return; }
+    if (!state.fav) $("#favhint").textContent = "A carregar…";
+    try {
+      const params = { ids: ids.join(","), fuel: state.fuel };
+      const [cmp, hist] = await Promise.all([
+        api("stations/compare", params),
+        api("stations/compare/history", { ...params, days: state.favDays }),
+      ]);
+      if (seq !== favSeq) return;
+      state.fav = { ids, cmp, hist };
+    } catch (e) {
+      if (seq === favSeq) $("#favtable").innerHTML = `<p class="error">${esc(e.message)}</p>`;
+      return;
+    }
+    renderFavs();
+  }
+
+  // cor fixa por favorito (ordem em que foi adicionado), para a tabela e o gráfico baterem certo
+  const favColor = (id) => {
+    const pal = CAT[isDark() ? "dark" : "light"];
+    return pal[Math.max(0, favIds().indexOf(id)) % pal.length];
+  };
+
+  function renderFavs() {
+    const fname = state.fuelNames[state.fuel] || "";
+    const unit = state.fuelUnits[state.fuel];
+    $("#favtitle").textContent = fname ? `Comparação — ${fname}` : "Comparação";
+    const modeL = state.favMode === "L";
+    $("#favamtsym").textContent = modeL ? "L" : sym();
+    const ids = favIds();
+    if (!ids.length || !state.fav) {
+      $("#favhint").textContent = "";
+      $("#favtable").innerHTML = `<div class="favempty"><svg class="i"><use href="#i-star"/></svg>
+        <p><b>Ainda não tem postos favoritos.</b></p>
+        <p class="muted">Procure acima os postos onde costuma abastecer, ou abra a ficha de um posto (no mapa ou nas estatísticas) e toque em <b>☆ Adicionar aos favoritos</b>.</p></div>`;
+      $("#favchartbox").hidden = true;
+      charts.fav?.destroy(); charts.fav = null;
+      return;
+    }
+    const byId = new Map(state.fav.cmp.stations.map((s) => [s.id, s]));
+    const list = ids.map((id) => byId.get(id)).filter(Boolean);
+    const priced = list.filter((s) => s.price != null).sort((a, b) => a.price - b.price);
+    const without = list.filter((s) => s.price == null);
+    const cheap = priced[0], dear = priced[priced.length - 1];
+    const money = (v) => `${nf(v, 2)} ${sym()}`;
+    const qty = favQty();
+    // modo Valor: quantos litros dá o mesmo dinheiro; poupança = o que custam nele os litros que o mais caro daria.
+    // modo Litros: quanto custam esses litros; poupança = diferença para o mais caro.
+    const litres = (s) => (modeL ? qty : qty / conv(+s.price));
+    const cost = (s) => (modeL ? qty * conv(+s.price) : qty);
+    const save = (s) => (modeL ? cost(dear) - cost(s) : qty - litres(dear) * conv(+s.price));
+    const qtyTxt = modeL ? `${nf(qty, qty % 1 ? 1 : 0)} L` : money(qty);
+
+    // resumo
+    if (priced.length >= 2 && +dear.price > +cheap.price) {
+      $("#favhint").innerHTML = modeL
+        ? `Para <b>${qtyTxt}</b> de ${esc(fname)}, no <b>${esc(cheap.name)}</b> paga <b>${money(cost(cheap))}</b> e no ${esc(dear.name)} ${money(cost(dear))}
+           — poupa <b class="p-cheap">${money(save(cheap))}</b> por abastecimento.`
+        : `Com <b>${qtyTxt}</b> de ${esc(fname)}, no <b>${esc(cheap.name)}</b> recebe <b>${nf(litres(cheap) - litres(dear), 2)} L a mais</b>
+           do que no ${esc(dear.name)} — para os mesmos litros, poupa <b class="p-cheap">${money(save(cheap))}</b> por abastecimento.`;
+    } else if (priced.length >= 2) {
+      $("#favhint").textContent = `Todos os favoritos têm o mesmo preço de ${fname}.`;
+    } else {
+      $("#favhint").textContent = priced.length ? "Adicione mais postos para os comparar." : `Nenhum dos favoritos vende ${fname}.`;
+    }
+
+    const nat = state.fav.cmp.national_avg;
+    const row = (s, i) => {
+      const diff = +s.price - +cheap.price;
+      const vsNat = nat != null ? +s.price - +nat : null;
+      const stale = daysOld(s.price_date) > 7;
+      return `<tr class="${i === 0 && priced.length > 1 ? "best" : ""}">
+        <td class="favrank"><span class="dot" style="background:${favColor(s.id)}"></span>${i + 1}</td>
+        <td><button type="button" class="linkbtn" data-open="${s.id}">${esc(s.name)}</button>
+          <div class="tsub">${esc([s.brand, s.locality || s.concelho].filter(Boolean).join(" · "))}</div></td>
+        <td class="num"><b>${fmtPrice(s.price, unit)}</b>${vsNat != null ? `<div class="tsub ${vsNat <= 0 ? "p-cheap" : "p-dear"}">${fmtCents(vsNat)} vs. média</div>` : ""}</td>
+        <td class="num">${i === 0 ? `<span class="p-cheap">mais barato</span>` : `<span class="p-dear">${fmtCents(diff)}/L</span>`}</td>
+        <td class="num">${modeL
+          ? `<b>${money(cost(s))}</b>${s !== cheap && priced.length > 1 ? `<div class="tsub p-dear">+${money(cost(s) - cost(cheap))}</div>` : ""}`
+          : `<b>${nf(litres(s), 2)} L</b>${s !== dear && priced.length > 1 ? `<div class="tsub p-cheap">+${nf(litres(s) - litres(dear), 2)} L</div>` : ""}`}</td>
+        <td class="num">${s === dear || priced.length < 2 || save(s) < 0.005 ? "—" : `<b class="p-cheap">${money(save(s))}</b>`}</td>
+        <td class="num ${stale ? "stale" : ""}">${esc(fmtDate(s.price_date))}</td>
+        <td class="num"><button type="button" class="iconbtn favdel" data-fav="${s.id}" aria-label="Remover ${esc(s.name)} dos favoritos" title="Remover dos favoritos"><svg class="i"><use href="#i-close"/></svg></button></td>
+      </tr>`;
+    };
+    const rowNo = (s) => `<tr class="nofuel">
+        <td class="favrank"><span class="dot" style="background:${favColor(s.id)}"></span>—</td>
+        <td><button type="button" class="linkbtn" data-open="${s.id}">${esc(s.name)}</button>
+          <div class="tsub">${esc([s.brand, s.locality || s.concelho].filter(Boolean).join(" · "))}</div></td>
+        <td class="num muted" colspan="5">Não vende ${esc(fname)}</td>
+        <td class="num"><button type="button" class="iconbtn favdel" data-fav="${s.id}" aria-label="Remover ${esc(s.name)} dos favoritos" title="Remover dos favoritos"><svg class="i"><use href="#i-close"/></svg></button></td>
+      </tr>`;
+    $("#favtable").innerHTML = `<div class="tablewrap"><table class="pricetable favtbl">
+      <thead><tr><th>#</th><th>Posto</th><th class="num">Preço</th><th class="num">vs. mais barato</th>
+        <th class="num">${modeL ? `Custo de ${qtyTxt}` : `Litros com ${qtyTxt}`}</th><th class="num">Poupança vs. mais caro</th><th class="num">Atualizado</th><th></th></tr></thead>
+      <tbody>${priced.map(row).join("")}${without.map(rowNo).join("")}</tbody></table></div>`;
+    drawFavChart(list);
+  }
+
+  function drawFavChart(list) {
+    const box = $("#favchartbox");
+    const byStation = new Map();
+    for (const h of state.fav.hist) {
+      if (!byStation.has(h.station_id)) byStation.set(h.station_id, []);
+      byStation.get(h.station_id).push({ x: parseDate(h.price_date).getTime(), y: conv(+h.price) });
+    }
+    // postos com o mesmo preço ficam com linhas sobrepostas: cada uma tem espessura e tracejado próprios
+    // (a primeira mais grossa por baixo, as seguintes mais finas e tracejadas por cima), para se verem todas
+    const DASHES = [[], [10, 6], [3, 4], [14, 4, 3, 4], [6, 3]];
+    const datasets = list.filter((s) => byStation.get(s.id)?.length).map((s, i) => {
+      const pts = byStation.get(s.id);
+      const n = pts.length;
+      pts.push({ x: Date.now(), y: pts[n - 1].y });   // a linha vai até hoje
+      const c = favColor(s.id);
+      return {
+        label: s.name, data: pts, stepped: "before", borderColor: c, backgroundColor: c,
+        borderWidth: Math.max(2, 6 - 1.5 * i), borderDash: DASHES[i % DASHES.length],
+        pointRadius: pts.map((_, k) => (k < n ? 3.5 : 0)), pointHoverRadius: 5,   // ponto = mudança de preço
+        order: -i,   // as linhas seguintes desenham-se por cima
+      };
+    });
+    box.hidden = !datasets.length;
+    charts.fav?.destroy(); charts.fav = null;
+    if (!datasets.length) return;
+    const text = cssVar("--muted"), line = cssVar("--line");
+    charts.fav = new Chart($("#favchart"), {
+      type: "line",
+      data: { datasets },
+      options: {
+        responsive: true, maintainAspectRatio: false, animation: false, parsing: false,
+        interaction: { mode: "nearest", axis: "x", intersect: false },
+        scales: {
+          x: { type: "linear", grid: { display: false }, ticks: { color: text, maxTicksLimit: 6, callback: timeTicks(state.favDays) } },
+          y: { grid: { color: line }, ticks: { color: text, callback: (v) => `${nf(v, 3)} ${sym()}` } },
+        },
+        plugins: {
+          // legenda com o traço de cada linha (cor + tracejado), como no gráfico
+          // (o `order` das linhas muda o desenho; a legenda e a tooltip mantêm a ordem dos favoritos)
+          legend: { labels: { color: text, font: { size: 11 }, usePointStyle: true, pointStyle: "line", pointStyleWidth: 34,
+            sort: (a, b) => a.datasetIndex - b.datasetIndex } },
+          tooltip: { itemSort: (a, b) => a.datasetIndex - b.datasetIndex, callbacks: {
+            title: (items) => new Date(items[0].parsed.x).toLocaleString("pt-PT", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }),
+            label: (c) => `${c.dataset.label}: ${nf(c.parsed.y, 3)} ${sym()}`,
+          } },
+        },
+      },
+    });
   }
 
   init().catch((e) => {

@@ -251,6 +251,9 @@ def collect_details(conn: psycopg.Connection, client: httpx.Client) -> int:
     for sid in ids:
         if _stop:
             break
+        if os.path.exists(TRIGGER_FILE):   # recolha pedida no site: os preços primeiro, o resto fica para a próxima
+            log.info("detalhes interrompidos: recolha pedida no site")
+            break
         try:
             d = get_json(client, "GetDadosPosto", {"id": sid}, tries=2)
         except Exception as e:  # noqa: BLE001
@@ -472,10 +475,26 @@ def run_once():
         log.info("detalhes atualizados: %d postos", n)
 
 
+TRIGGER_FILE = os.path.join(os.environ.get("TRIGGER_DIR", "/run/pmt-trigger"), "refresh")
+
+
+def take_trigger() -> bool:
+    """Recolha pedida no site (botão ⟳): a API deixa este ficheiro no volume partilhado."""
+    try:
+        os.remove(TRIGGER_FILE)
+        return True
+    except FileNotFoundError:
+        return False
+    except OSError as e:
+        log.warning("ficheiro-sinal: %s", e)
+        return False
+
+
 def main():
     once = "--once" in sys.argv
     while not _stop:
-        start = time.monotonic()
+        take_trigger()   # esta recolha já responde a um pedido pendente
+        start = time.time()
         try:
             run_once()
         except Exception:
@@ -483,11 +502,15 @@ def main():
         if once:
             break
         # recolha de X em X minutos, mais uma sempre às SNAPSHOT_HOUR:00 (para o registo diário)
-        wait = min(INTERVAL_MIN * 60 - (time.monotonic() - start), seconds_to_snapshot())
+        wait = min(INTERVAL_MIN * 60 - (time.time() - start), seconds_to_snapshot())
         log.info("próxima recolha em %.0f s", max(wait, 60))
-        end = time.monotonic() + max(wait, 60)
-        while not _stop and time.monotonic() < end:
-            time.sleep(5)
+        end = time.time() + max(wait, 60)
+        # relógio de parede: o monotonic pára enquanto a VM está suspensa (Hyper-V)
+        while not _stop and time.time() < end:
+            if os.path.exists(TRIGGER_FILE):
+                log.info("recolha pedida no site")
+                break
+            time.sleep(3)
 
 
 if __name__ == "__main__":

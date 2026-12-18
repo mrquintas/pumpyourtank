@@ -17,14 +17,24 @@
 		Strict-Transport-Security "max-age=31536000; includeSubDomains"
 	}
 
-	# Site só de consulta: apenas GET/HEAD, sem corpo de pedido
-	@notread not method GET HEAD
+	# Site só de consulta: apenas GET/HEAD, sem corpo de pedido.
+	# Única exceção: POST /api/refresh (botão ⟳), e só vindo do próprio site.
+	@notread {
+		not method GET HEAD
+		not {
+			method POST
+			path /api/refresh
+			header Sec-Fetch-Site same-origin
+		}
+	}
 	respond @notread 405
 	request_body {
 		max_size 1KB
 	}
 
 	handle /api/* {
+		# dentro do handle: corre antes do proxy (a regra de cima, fora do handle, não chega ao /api)
+		respond @notread 405
 		reverse_proxy api:8000 {
 			header_up X-Forwarded-For {remote_host}
 		}
